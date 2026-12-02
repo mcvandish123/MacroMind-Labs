@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from api.core.config import settings
 from api.routers import series
 
-app = FastAPI(title="C9 Fearless API")
+app = FastAPI(title="MacroMind-Labs")
 
 app.add_middleware(
     CORSMiddleware,
