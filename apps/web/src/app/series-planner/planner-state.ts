@@ -1,0 +1,143 @@
+import type {
+  CompletedGame,
+  DraftAction,
+  DraftBranch,
+  DraftState,
+  Series,
+  SeriesScore,
+  TeamId,
+} from "@/services/api";
+
+export const DRAFT_ROLES = ["Top", "Jungle", "Mid", "Bot", "Support"] as const;
+export type DraftRole = (typeof DRAFT_ROLES)[number];
+
+export type PlannerSnapshot = {
+  draft: DraftState;
+  completedGames: CompletedGame[];
+  score: SeriesScore;
+};
+
+export type ChampionAvailability = "available" | "banned" | "picked" | "fearless_locked";
+export const SCENARIO_BRANCHES = ["scenario_a", "scenario_b", "scenario_c"] as const;
+export type ScenarioBranch = (typeof SCENARIO_BRANCHES)[number];
+export type ScenarioSnapshots = Record<ScenarioBranch, PlannerSnapshot | null>;
+
+export function createEmptyDraft(gameNumber: number, branch: DraftBranch = "main"): DraftState {
+  return {
+    game_number: gameNumber,
+    branch,
+    actions: [],
+    team_sides: null,
+  };
+}
+
+export function createInitialSnapshot(): PlannerSnapshot {
+  return {
+    draft: createEmptyDraft(1),
+    completedGames: [],
+    score: { team_a: 0, team_b: 0 },
+  };
+}
+
+export function clonePlannerSnapshot(
+  snapshot: PlannerSnapshot,
+  branch: DraftBranch = snapshot.draft.branch,
+): PlannerSnapshot {
+  return {
+    draft: {
+      ...snapshot.draft,
+      branch,
+      actions: snapshot.draft.actions.map((action) => ({ ...action })),
+      team_sides: snapshot.draft.team_sides ? { ...snapshot.draft.team_sides } : null,
+    },
+    completedGames: snapshot.completedGames.map((game) => ({
+      ...game,
+      actions: game.actions.map((action) => ({ ...action })),
+      team_sides: game.team_sides ? { ...game.team_sides } : null,
+    })),
+    score: { ...snapshot.score },
+  };
+}
+
+export function createEmptyScenarioSnapshots(): ScenarioSnapshots {
+  return { scenario_a: null, scenario_b: null, scenario_c: null };
+}
+
+export function createScenarioSnapshotAtBoundary(
+  snapshot: PlannerSnapshot,
+  boundary: number,
+  branch: ScenarioBranch,
+): PlannerSnapshot {
+  const actionCount = Number.isFinite(boundary)
+    ? Math.max(0, Math.min(Math.trunc(boundary), snapshot.draft.actions.length))
+    : 0;
+  return clonePlannerSnapshot(
+    {
+      ...snapshot,
+      draft: {
+        ...snapshot.draft,
+        actions: snapshot.draft.actions.slice(0, actionCount),
+      },
+    },
+    branch,
+  );
+}
+
+export function isCurrentDraftActionResponse(
+  requestId: number,
+  currentRequestId: number,
+  revisionAtStart: number,
+  currentRevision: number,
+): boolean {
+  return requestId === currentRequestId && revisionAtStart === currentRevision;
+}
+
+export function createSeriesConfig(series: Series) {
+  return {
+    blue_team: series.blue_team,
+    red_team: series.red_team,
+    best_of: series.best_of,
+    fearless: series.fearless,
+  };
+}
+
+export function getRolePick(draft: DraftState, teamId: TeamId, role: DraftRole): DraftAction | undefined {
+  return draft.actions.find(
+    (action) => action.kind === "pick" && action.team_id === teamId && action.role === role,
+  );
+}
+
+export function getTeamBans(draft: DraftState, teamId: TeamId): DraftAction[] {
+  return draft.actions.filter((action) => action.kind === "ban" && action.team_id === teamId);
+}
+
+export function getTeamPickCount(draft: DraftState, teamId: TeamId): number {
+  return draft.actions.filter((action) => action.kind === "pick" && action.team_id === teamId).length;
+}
+
+export function getTeamBanCount(draft: DraftState, teamId: TeamId): number {
+  return draft.actions.filter((action) => action.kind === "ban" && action.team_id === teamId).length;
+}
+
+export function getChampionAvailability(
+  championId: string,
+  draft: DraftState,
+  completedGames: CompletedGame[],
+  fearless: boolean,
+): ChampionAvailability {
+  if (draft.actions.some((action) => action.kind === "ban" && action.champion_id === championId)) {
+    return "banned";
+  }
+  if (draft.actions.some((action) => action.kind === "pick" && action.champion_id === championId)) {
+    return "picked";
+  }
+  if (
+    fearless &&
+    completedGames.some((game) =>
+      game.actions.some((action) => action.kind === "pick" && action.champion_id === championId),
+    )
+  ) {
+    return "fearless_locked";
+  }
+  return "available";
+}
