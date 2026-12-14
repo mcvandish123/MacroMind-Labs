@@ -1,0 +1,889 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+
+import ChampionPicker from "./components/ChampionPicker";
+import ChampionPoolsPanel from "./components/ChampionPoolsPanel";
+import {
+  createEmptyDraft,
+  createEmptyScenarioSnapshots,
+  createInitialSnapshot,
+  createScenarioSnapshotAtBoundary,
+  createSeriesConfig,
+  DRAFT_ROLES,
+  getRolePick,
+  getTeamBans,
+  getTeamBanCount,
+  getTeamPickCount,
+  isCurrentDraftActionResponse,
+  SCENARIO_BRANCHES,
+  type DraftRole,
+  type ScenarioBranch,
+  type ScenarioSnapshots,
+} from "./planner-state";
+import type {
+  ChampionCatalogItem,
+  ChampionCatalogResponse,
+  CompletedGame,
+  DraftAction,
+  DraftBranch,
+  DraftState,
+  Series,
+  SeriesScore,
+  TeamId,
+  TeamSideAssignments,
+} from "@/services/api";
+import { api } from "@/services/api";
+
+type PlannerBoardProps = {
+  initialSeriesId: number | null;
+};
+
+type CatalogView = {
+  response: ChampionCatalogResponse | null;
+  loading: boolean;
+  error: string | null;
+};
+
+type SelectionTarget =
+  | { kind: "pick"; teamId: TeamId; role: DraftRole }
+  | { kind: "ban"; teamId: TeamId };
+
+const TEAM_IDS: TeamId[] = ["team_a", "team_b"];
+const SCENARIO_LABELS: Record<ScenarioBranch, string> = {
+  scenario_a: "Scenario A",
+  scenario_b: "Scenario B",
+  scenario_c: "Scenario C",
+};
+
+function getWinsNeeded(bestOf: 3 | 5): number {
+  return Math.floor(bestOf / 2) + 1;
+}
+
+function getTeamName(series: Series, teamId: TeamId): string {
+  return teamId === "team_a" ? series.blue_team : series.red_team;
+}
+
+function TeamDraftPanel({
+  draft,
+  teamId,
+  teamName,
+  championNames,
+  canChooseChampions,
+  actionPending,
+  onPick,
+  onBan,
+}: {
+  draft: DraftState;
+  teamId: TeamId;
+  teamName: string;
+  championNames: Map<string, string>;
+  canChooseChampions: boolean;
+  actionPending: boolean;
+  onPick: (teamId: TeamId, role: DraftRole) => void;
+  onBan: (teamId: TeamId) => void;
+}) {
+  const bans = getTeamBans(draft, teamId);
+  const picks = getTeamPickCount(draft, teamId);
+  const bansRemaining = 5 - bans.length;
+
+  return (
+    <section className="rounded-xl border border-amber-400/40 bg-[#091629] p-4 shadow-lg shadow-black/20">
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-[10px] uppercase tracking-[0.3em] text-teal-300">
+            {teamId === "team_a" ? "Team A" : "Team B"}
+          </p>
+          <h3 className="text-lg font-semibold text-amber-100">{teamName}</h3>
+        </div>
+        <span className="rounded border border-slate-700 px-2 py-1 text-[10px] uppercase tracking-wider text-slate-400">
+          {picks}/5 picks
+        </span>
+      </header>
+
+      <div className="mb-4 rounded-lg border border-slate-800 bg-[#060f1d] p-3">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h4 className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-300">Bans</h4>
+          <button
+            aria-label={`Add a ban for ${teamName}`}
+            className="rounded border border-teal-400/60 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-teal-200 transition hover:bg-teal-400/10 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-teal-300"
+            disabled={!canChooseChampions || actionPending || bansRemaining === 0}
+            onClick={() => onBan(teamId)}
+            type="button"
+          >
+            Add ban ({bans.length}/5)
+          </button>
+        </div>
+        <div aria-label={`${teamName} bans`} className="grid grid-cols-5 gap-1.5">
+          {Array.from({ length: 5 }, (_, index) => {
+            const ban = bans[index];
+            const name = ban ? championNames.get(ban.champion_id) ?? ban.champion_id : null;
+            return (
+              <div
+                aria-label={ban ? `Banned: ${name}` : "Empty ban slot"}
+                className={`flex min-h-11 items-center justify-center rounded border px-1 text-center text-[10px] ${
+                  ban
+                    ? "border-rose-400/60 bg-rose-950/40 text-rose-100"
+                    : "border-dashed border-slate-700 text-slate-600"
+                }`}
+                key={ban?.champion_id ?? `empty-${index}`}
+                title={ban ? `Banned: ${name}` : "Empty ban slot"}
+              >
+                {name ?? "—"}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {DRAFT_ROLES.map((role) => {
+          const pick = getRolePick(draft, teamId, role);
+          const name = pick ? championNames.get(pick.champion_id) ?? pick.champion_id : null;
+          return (
+            <div className="rounded-lg border border-slate-800 bg-[#0b1a2c] p-3" key={role}>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+                    {role}
+                  </p>
+                  <p className="mt-1 truncate text-sm font-medium text-slate-100">
+                    {name ?? "No champion selected"}
+                  </p>
+                </div>
+                <button
+                  aria-label={pick ? `${role} pick selected` : `Choose ${role} pick for ${teamName}`}
+                  className="shrink-0 rounded border border-amber-300/50 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-amber-100 transition hover:bg-amber-300/10 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-teal-300"
+                  disabled={!canChooseChampions || actionPending || Boolean(pick)}
+                  onClick={() => onPick(teamId, role)}
+                  type="button"
+                >
+                  {pick ? "Picked" : "Pick"}
+                </button>
+              </div>
+              <p className="mt-2 border-t border-slate-800 pt-2 text-[10px] text-slate-500">
+                Player assignment unavailable
+              </p>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
+  const initialSnapshot = createInitialSnapshot();
+  const [series, setSeries] = useState<Series | null>(null);
+  const [seriesIdInput, setSeriesIdInput] = useState(initialSeriesId?.toString() ?? "");
+  const [seriesLoading, setSeriesLoading] = useState(false);
+  const [seriesError, setSeriesError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<DraftState>(initialSnapshot.draft);
+  const [mainDraft, setMainDraft] = useState<DraftState>(initialSnapshot.draft);
+  const [scenarioSnapshots, setScenarioSnapshots] = useState<ScenarioSnapshots>(createEmptyScenarioSnapshots);
+  const [activeBranch, setActiveBranch] = useState<DraftBranch>("main");
+  const [forkBoundarySelection, setForkBoundarySelection] = useState<number | null>(null);
+  const draftRef = useRef(draft);
+  const draftRevision = useRef(0);
+  const actionRequestId = useRef(0);
+  const completionRequestId = useRef(0);
+  const [completedGames, setCompletedGames] = useState<CompletedGame[]>(initialSnapshot.completedGames);
+  const [score, setScore] = useState<SeriesScore>(initialSnapshot.score);
+  const [seriesFinished, setSeriesFinished] = useState(false);
+  const [catalog, setCatalog] = useState<CatalogView>({ response: null, loading: true, error: null });
+  const [selectionTarget, setSelectionTarget] = useState<SelectionTarget | null>(null);
+  const [actionPending, setActionPending] = useState(false);
+  const [completionPending, setCompletionPending] = useState(false);
+  const [feedback, setFeedback] = useState<{ kind: "success" | "error"; message: string } | null>(null);
+  const forkBoundary = Math.min(forkBoundarySelection ?? mainDraft.actions.length, mainDraft.actions.length);
+  const scenariosCreated = SCENARIO_BRANCHES.every((branch) => scenarioSnapshots[branch] !== null);
+  const activeCompletedGames =
+    activeBranch === "main" ? completedGames : scenarioSnapshots[activeBranch]?.completedGames ?? [];
+
+  const commitDraft = useCallback((nextDraft: DraftState) => {
+    draftRef.current = nextDraft;
+    draftRevision.current += 1;
+    if (nextDraft.branch === "main") {
+      setMainDraft(nextDraft);
+    } else {
+      const scenarioBranch = nextDraft.branch;
+      setScenarioSnapshots((previous) => {
+        const snapshot = previous[scenarioBranch];
+        return snapshot ? { ...previous, [scenarioBranch]: { ...snapshot, draft: nextDraft } } : previous;
+      });
+    }
+    setDraft(nextDraft);
+  }, []);
+
+  const activateBranch = useCallback(
+    (branch: DraftBranch) => {
+      let nextDraft: DraftState | undefined;
+      if (branch === "main") nextDraft = mainDraft;
+      else nextDraft = scenarioSnapshots[branch]?.draft;
+      if (!nextDraft) return;
+
+      actionRequestId.current += 1;
+      completionRequestId.current += 1;
+      draftRevision.current += 1;
+      draftRef.current = nextDraft;
+      setActiveBranch(branch);
+      setDraft(nextDraft);
+      setSelectionTarget(null);
+      setActionPending(false);
+      setCompletionPending(false);
+      setFeedback(null);
+    },
+    [mainDraft, scenarioSnapshots],
+  );
+
+  const cloneScenariosFromBoundary = useCallback(() => {
+    const mainSnapshot = { draft: mainDraft, completedGames, score };
+    const nextScenarios: ScenarioSnapshots = {
+      scenario_a: createScenarioSnapshotAtBoundary(mainSnapshot, forkBoundary, "scenario_a"),
+      scenario_b: createScenarioSnapshotAtBoundary(mainSnapshot, forkBoundary, "scenario_b"),
+      scenario_c: createScenarioSnapshotAtBoundary(mainSnapshot, forkBoundary, "scenario_c"),
+    };
+    const firstScenario = nextScenarios.scenario_a;
+    if (!firstScenario) return;
+
+    setScenarioSnapshots(nextScenarios);
+    actionRequestId.current += 1;
+    completionRequestId.current += 1;
+    draftRevision.current += 1;
+    draftRef.current = firstScenario.draft;
+    setActiveBranch("scenario_a");
+    setDraft(firstScenario.draft);
+    setSelectionTarget(null);
+    setActionPending(false);
+    setCompletionPending(false);
+    setFeedback({
+      kind: "success",
+      message: `Scenario A, B and C copied from the main draft after ${forkBoundary} actions.`,
+    });
+  }, [completedGames, forkBoundary, mainDraft, score]);
+
+  const loadCatalog = useCallback(async () => {
+    try {
+      const response = await api.getChampions();
+      setCatalog({ response, loading: false, error: null });
+    } catch (error) {
+      setCatalog({
+        response: null,
+        loading: false,
+        error: error instanceof Error ? error.message : "Unable to contact the champion catalog.",
+      });
+    }
+  }, []);
+
+  const loadSeriesById = useCallback(
+    async (rawId: string) => {
+      const parsedId = Number(rawId.trim());
+      if (!Number.isSafeInteger(parsedId) || parsedId < 1) {
+        setSeriesError("Enter a valid existing series ID.");
+        return;
+      }
+
+      actionRequestId.current += 1;
+      completionRequestId.current += 1;
+      draftRevision.current += 1;
+      setSeries(null);
+      setSeriesError(null);
+      setSeriesLoading(true);
+      setFeedback(null);
+      setSelectionTarget(null);
+      setActiveBranch("main");
+      setScenarioSnapshots(createEmptyScenarioSnapshots());
+      setForkBoundarySelection(null);
+      const nextSnapshot = createInitialSnapshot();
+      commitDraft(nextSnapshot.draft);
+      setCompletedGames(nextSnapshot.completedGames);
+      setScore(nextSnapshot.score);
+      setSeriesFinished(false);
+
+      try {
+        const loadedSeries = await api.getSeries(parsedId);
+        setSeries(loadedSeries);
+      } catch (error) {
+        setSeriesError(
+          error instanceof Error
+            ? error.message
+            : "Could not load this series. Confirm its ID in Series Setup and try again.",
+        );
+      } finally {
+        setSeriesLoading(false);
+      }
+    },
+    [commitDraft],
+  );
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadCatalog();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadCatalog]);
+
+  useEffect(() => {
+    if (initialSeriesId === null) return;
+    const timer = window.setTimeout(() => {
+      void loadSeriesById(String(initialSeriesId));
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [initialSeriesId, loadSeriesById]);
+
+  const champions = useMemo(
+    () => (catalog.response?.status === "available" ? catalog.response.champions : []),
+    [catalog.response],
+  );
+  const canChooseChampions = champions.length > 0 && !catalog.loading;
+  const championNames = useMemo(
+    () => new Map(champions.map((champion) => [champion.id, champion.name])),
+    [champions],
+  );
+  const winsNeeded = series ? getWinsNeeded(series.best_of) : 0;
+  const teamAName = series ? getTeamName(series, "team_a") : "Team A";
+  const teamBName = series ? getTeamName(series, "team_b") : "Team B";
+  const currentBlueSideTeam = draft.team_sides
+    ? TEAM_IDS.find((teamId) => draft.team_sides?.[teamId] === "blue") ?? ""
+    : "";
+  const completeDraft = TEAM_IDS.every(
+    (teamId) => getTeamPickCount(draft, teamId) === 5 && getTeamBanCount(draft, teamId) === 5,
+  );
+
+  function setBlueSide(teamId: TeamId | "") {
+    if (!teamId) {
+      commitDraft({ ...draftRef.current, team_sides: null });
+      return;
+    }
+    const teamSides: TeamSideAssignments =
+      teamId === "team_a"
+        ? { team_a: "blue", team_b: "red" }
+        : { team_a: "red", team_b: "blue" };
+    commitDraft({ ...draftRef.current, team_sides: teamSides });
+  }
+
+  function startPick(teamId: TeamId, role: DraftRole) {
+    setSelectionTarget({ kind: "pick", teamId, role });
+  }
+
+  function startBan(teamId: TeamId) {
+    setSelectionTarget({ kind: "ban", teamId });
+  }
+
+  async function validateAndApply(champion: ChampionCatalogItem) {
+    if (!series || !selectionTarget) return;
+    const baseDraft = draftRef.current;
+    const validationHistory =
+      activeBranch === "main" ? completedGames : scenarioSnapshots[activeBranch]?.completedGames ?? [];
+    const revisionAtStart = draftRevision.current;
+    const requestId = ++actionRequestId.current;
+    const target = selectionTarget;
+    const action: DraftAction = {
+      kind: target.kind,
+      team_id: target.teamId,
+      champion_id: champion.id,
+      ...(target.kind === "pick" ? { role: target.role } : {}),
+    };
+
+    setActionPending(true);
+    setFeedback(null);
+    try {
+      const result = await api.validatePlannerAction({
+        series: createSeriesConfig(series),
+        completed_games: validationHistory,
+        draft: baseDraft,
+        action,
+      });
+      if (!isCurrentDraftActionResponse(requestId, actionRequestId.current, revisionAtStart, draftRevision.current)) return;
+
+      if (result.status === "rejected") {
+        setFeedback({ kind: "error", message: result.rejection.message });
+        return;
+      }
+
+      commitDraft(result.draft);
+      setSelectionTarget(null);
+      setFeedback({
+        kind: "success",
+        message: `${champion.name} ${target.kind === "pick" ? "picked" : "banned"} for ${getTeamName(series, target.teamId)}.`,
+      });
+    } catch (error) {
+      if (requestId === actionRequestId.current) {
+        setFeedback({
+          kind: "error",
+          message: error instanceof Error ? error.message : "Draft validation could not be reached.",
+        });
+      }
+    } finally {
+      if (requestId === actionRequestId.current) setActionPending(false);
+    }
+  }
+
+  async function completeCurrentGame(winner: TeamId) {
+    if (activeBranch !== "main" || !series || !completeDraft || seriesFinished || actionPending || completionPending) return;
+    const baseDraft = draftRef.current;
+    const revisionAtStart = draftRevision.current;
+    const requestId = ++completionRequestId.current;
+
+    setCompletionPending(true);
+    setFeedback(null);
+    try {
+      const result = await api.completePlannerGame({
+        series: createSeriesConfig(series),
+        completed_games: completedGames,
+        draft: baseDraft,
+        winner,
+      });
+      if (requestId !== completionRequestId.current || revisionAtStart !== draftRevision.current) return;
+
+      if (result.status === "rejected") {
+        setFeedback({ kind: "error", message: result.rejection.message });
+        return;
+      }
+
+      setCompletedGames((previous) => [...previous, result.completed_game]);
+      setScore(result.score);
+      setSeriesFinished(result.series_finished);
+      if (!result.series_finished && result.next_game_number !== null) {
+        commitDraft(createEmptyDraft(result.next_game_number));
+      } else {
+        commitDraft(baseDraft);
+      }
+      setFeedback({
+        kind: "success",
+        message: result.series_finished
+          ? `${getTeamName(series, winner)} wins the series. Fearless locks were derived from completed games.`
+          : `Game ${result.completed_game.game_number} recorded. Game ${result.next_game_number} is ready.`,
+      });
+    } catch (error) {
+      if (requestId === completionRequestId.current) {
+        setFeedback({
+          kind: "error",
+          message: error instanceof Error ? error.message : "Game completion could not be reached.",
+        });
+      }
+    } finally {
+      if (requestId === completionRequestId.current) setCompletionPending(false);
+    }
+  }
+
+  const pickerTitle = selectionTarget
+    ? selectionTarget.kind === "pick"
+      ? `Pick for ${selectionTarget.role}`
+      : `Ban for ${selectionTarget.teamId === "team_a" ? teamAName : teamBName}`
+    : "Select a champion";
+
+  return (
+    <main className="min-h-screen bg-[#050b15] text-slate-100">
+      <header className="border-b border-slate-800 bg-[#071120]">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
+          <div className="flex items-center gap-3">
+            <div aria-hidden="true" className="flex h-9 w-9 items-center justify-center border border-amber-300/70 text-sm font-black text-amber-300">
+              M
+            </div>
+            <div>
+              <p className="text-xs font-bold tracking-[0.35em] text-amber-300">MACROMIND</p>
+              <p className="text-[9px] uppercase tracking-[0.24em] text-slate-500">Series planning workspace</p>
+            </div>
+          </div>
+          <nav aria-label="Primary navigation" className="flex items-center gap-5 text-xs">
+            <Link className="text-slate-400 transition hover:text-white" href="/">
+              Home
+            </Link>
+            <span aria-current="page" className="border-b border-teal-300 py-1 font-semibold text-teal-200">
+              Series Planner
+            </span>
+          </nav>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6 lg:py-8">
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.35em] text-teal-300">Draft workspace</p>
+            <h1 className="mt-1 text-2xl font-bold uppercase tracking-[0.12em] text-amber-100 sm:text-3xl">
+              Series Planner
+            </h1>
+          </div>
+          <p className="max-w-xl text-xs leading-5 text-slate-400">
+            Draft progress lives in this browser session. A refresh clears picks, results, and scenario work.
+          </p>
+        </div>
+
+        {!series ? (
+          <section className="mx-auto max-w-2xl rounded-xl border border-amber-300/40 bg-[#091629] p-5 shadow-xl shadow-black/20 sm:p-7">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.3em] text-teal-300">Existing setup required</p>
+            <h2 className="mt-2 text-xl font-semibold text-amber-100">Load a configured series</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-400">
+              Series Setup owns team names, format, and Fearless settings. Enter an existing series ID here; this page does not create or duplicate setup.
+            </p>
+            <form
+              className="mt-5 flex flex-col gap-3 sm:flex-row"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void loadSeriesById(seriesIdInput);
+              }}
+            >
+              <label className="sr-only" htmlFor="series-id">Existing series ID</label>
+              <input
+                className="min-w-0 flex-1 rounded-md border border-slate-600 bg-[#050d19] px-3 py-2 text-sm text-white outline-none placeholder:text-slate-500 focus:border-teal-300 focus:ring-2 focus:ring-teal-300/20"
+                id="series-id"
+                inputMode="numeric"
+                onChange={(event) => setSeriesIdInput(event.target.value)}
+                placeholder="Series ID"
+                value={seriesIdInput}
+              />
+              <button
+                className="rounded-md bg-teal-400 px-5 py-2 text-sm font-bold uppercase tracking-wider text-[#04202a] transition hover:bg-teal-300 disabled:cursor-wait disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-amber-300"
+                disabled={seriesLoading}
+                type="submit"
+              >
+                {seriesLoading ? "Loading…" : "Load series"}
+              </button>
+            </form>
+            {seriesError ? (
+              <p aria-live="polite" className="mt-3 rounded border border-rose-400/40 bg-rose-950/30 px-3 py-2 text-sm text-rose-200" role="alert">
+                {seriesError}
+              </p>
+            ) : null}
+            <div className="mt-5 border-t border-slate-800 pt-4 text-xs text-slate-500" role="status">
+              {catalog.loading
+                ? "Loading the verified GRID champion catalog…"
+                : catalog.error
+                  ? `Champion catalog connection error: ${catalog.error}`
+                  : catalog.response?.status === "unavailable"
+                    ? catalog.response.message ?? "GRID champion metadata is unavailable in this checkout."
+                    : catalog.response?.status === "empty"
+                      ? "The verified GRID catalog returned no champion identities; this is not a complete playable-pool listing."
+                      : `${catalog.response?.champions.length ?? 0} verified GRID champions available.`}
+            </div>
+          </section>
+        ) : (
+          <>
+            <section aria-label="Series overview" className="mb-5 grid gap-3 rounded-xl border border-amber-300/50 bg-[#091629] p-4 shadow-lg shadow-black/20 md:grid-cols-[1fr_auto_1fr] md:items-center">
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.28em] text-slate-400">
+                  Best of {series.best_of} <span className="px-1 text-amber-300">/</span> Fearless {series.fearless ? "on" : "off"}
+                </p>
+                <p className="mt-1 text-sm font-semibold text-amber-100">Series #{series.id}</p>
+              </div>
+              <div className="flex items-center justify-center gap-3 text-center">
+                <div className="max-w-36 truncate text-xs font-semibold text-slate-200" title={teamAName}>{teamAName}</div>
+                <div aria-label={`Series score ${score.team_a} to ${score.team_b}`} className="rounded-md border border-slate-700 bg-[#050d19] px-4 py-2 font-mono text-lg font-bold text-white">
+                  {score.team_a}<span className="px-2 text-slate-600">:</span>{score.team_b}
+                </div>
+                <div className="max-w-36 truncate text-xs font-semibold text-slate-200" title={teamBName}>{teamBName}</div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 md:justify-end">
+                <span className="rounded border border-teal-300/40 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-teal-200">
+                  {activeBranch === "main" && seriesFinished ? "Series complete" : `Game ${draft.game_number}`}
+                </span>
+                <span className="text-[10px] uppercase tracking-[0.2em] text-slate-500">First to {winsNeeded}</span>
+              </div>
+            </section>
+
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-[#071321] px-4 py-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-300">Verified champion data</p>
+                <p aria-live="polite" className="mt-1 text-xs text-slate-400" role={catalog.error ? "alert" : "status"}>
+                  {catalog.loading
+                    ? "Loading GRID catalog…"
+                    : catalog.error
+                      ? `Catalog request failed: ${catalog.error}`
+                      : catalog.response?.status === "available"
+                        ? `${catalog.response.champions.length} champions observed in GRID metadata. This is not a claim of full game coverage.`
+                        : catalog.response?.message ?? "GRID champion metadata is unavailable. Picks and bans are disabled until verified identities can be loaded."}
+                </p>
+              </div>
+              {catalog.error ? (
+                <button
+                  className="rounded border border-slate-600 px-3 py-1.5 text-xs text-slate-200 hover:border-teal-300 focus-visible:outline-2 focus-visible:outline-teal-300"
+                  onClick={() => {
+                    setCatalog((current) => ({ ...current, loading: true, error: null }));
+                    void loadCatalog();
+                  }}
+                  type="button"
+                >
+                  Retry catalog
+                </button>
+              ) : null}
+            </div>
+
+            <section aria-label="Draft scenarios" className="mb-5 rounded-xl border border-slate-800 bg-[#071321] p-3">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">Draft branch</p>
+                  <div aria-label="Active draft branch" className="flex flex-wrap gap-2" role="group">
+                    <button
+                      aria-pressed={activeBranch === "main"}
+                      className="rounded border border-slate-600 px-3 py-2 text-xs font-semibold text-slate-200 hover:border-teal-300 focus-visible:outline-2 focus-visible:outline-teal-300"
+                      onClick={() => activateBranch("main")}
+                      type="button"
+                    >
+                      Main Draft
+                    </button>
+                    {SCENARIO_BRANCHES.map((branch) => (
+                      <button
+                        aria-pressed={activeBranch === branch}
+                        className="rounded border border-slate-600 px-3 py-2 text-xs font-semibold text-slate-200 hover:border-amber-300 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-teal-300"
+                        disabled={!scenariosCreated}
+                        key={branch}
+                        onClick={() => activateBranch(branch)}
+                        type="button"
+                      >
+                        {SCENARIO_LABELS[branch]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-end gap-2">
+                  <div>
+                    <label className="mb-1 block text-[10px] uppercase tracking-wider text-slate-400" htmlFor="scenario-fork-boundary">
+                      Fork at main draft action
+                    </label>
+                    <select
+                      className="max-w-64 rounded border border-slate-700 bg-[#050d19] px-2 py-2 text-xs text-slate-100 focus:border-teal-300 focus:outline-none"
+                      id="scenario-fork-boundary"
+                      onChange={(event) => setForkBoundarySelection(Number(event.target.value))}
+                      value={forkBoundary}
+                    >
+                      {Array.from({ length: mainDraft.actions.length + 1 }, (_, boundary) => {
+                        const action = mainDraft.actions[boundary - 1];
+                        const label = action
+                          ? `After ${boundary}: ${action.kind} ${championNames.get(action.champion_id) ?? action.champion_id} (${action.team_id === "team_a" ? teamAName : teamBName})`
+                          : "Before any actions";
+                        return <option key={boundary} value={boundary}>{label}</option>;
+                      })}
+                    </select>
+                  </div>
+                  <button
+                    className="rounded bg-amber-300 px-3 py-2 text-xs font-bold text-[#211a08] hover:bg-amber-200 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-teal-300"
+                    disabled={scenariosCreated}
+                    onClick={cloneScenariosFromBoundary}
+                    title={scenariosCreated ? "Scenarios have already been created for this series." : "Create independent copies of the selected main-draft boundary."}
+                    type="button"
+                  >
+                    {scenariosCreated ? "Scenarios created" : "Create A–C from boundary"}
+                  </button>
+                </div>
+              </div>
+              <p className="mt-2 text-[10px] text-slate-500" role="status">
+                {scenariosCreated
+                  ? "Each scenario keeps its own draft and the completed-game history captured when it was created."
+                  : "Choose a boundary, then create three independent what-if copies. Scenario actions never update the official score or completed games."}
+              </p>
+            </section>
+
+            <div className="grid gap-5 xl:grid-cols-[minmax(250px,280px)_minmax(0,1fr)_300px]">
+              <ChampionPoolsPanel
+                catalogError={catalog.error}
+                catalogLoading={catalog.loading}
+                catalogMessage={catalog.response?.message ?? null}
+                catalogStatus={catalog.response?.status ?? null}
+                champions={champions}
+                completedGames={activeCompletedGames}
+                draft={draft}
+                fearless={series.fearless}
+                teamAName={teamAName}
+                teamBName={teamBName}
+              />
+              <section className="min-w-0 rounded-xl border border-amber-300/40 bg-[#071321] p-4 shadow-xl shadow-black/20 sm:p-5">
+                <header className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
+                  <div>
+                    <p className="text-[10px] uppercase tracking-[0.3em] text-teal-300">
+                      {activeBranch === "main" ? "Main draft" : SCENARIO_LABELS[activeBranch]}
+                    </p>
+                    <h2 className="mt-1 text-lg font-bold uppercase tracking-[0.1em] text-amber-100">
+                      Game {draft.game_number} Draft Board
+                    </h2>
+                    <p className="mt-1 text-xs text-slate-500">Select a role slot or team ban, then choose from verified catalog entries.</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="text-[10px] uppercase tracking-wider text-slate-400" htmlFor="blue-side-team">
+                      Blue-side team
+                    </label>
+                    <select
+                      className="rounded border border-slate-700 bg-[#050d19] px-2 py-1.5 text-xs text-slate-100 focus:border-teal-300 focus:outline-none"
+                      id="blue-side-team"
+                      onChange={(event) => setBlueSide(event.target.value as TeamId | "")}
+                      value={currentBlueSideTeam}
+                    >
+                      <option value="">Not assigned</option>
+                      <option value="team_a">{teamAName}</option>
+                      <option value="team_b">{teamBName}</option>
+                    </select>
+                  </div>
+                </header>
+
+                {activeBranch === "main" && seriesFinished ? (
+                  <p className="mb-4 rounded-lg border border-teal-300/40 bg-teal-950/30 px-4 py-3 text-sm text-teal-100" role="status">
+                    This series has reached the required majority. No further game can be completed.
+                  </p>
+                ) : null}
+                {activeBranch !== "main" ? (
+                  <p className="mb-4 rounded-lg border border-amber-300/40 bg-amber-950/20 px-4 py-3 text-xs leading-5 text-amber-100" role="status">
+                    What-if branch only: actions use the {activeCompletedGames.length} completed games captured at the fork. This scenario cannot change official scores, results, or Fearless locks.
+                  </p>
+                ) : null}
+
+                <div className="grid gap-4 2xl:grid-cols-2">
+                  <TeamDraftPanel
+                    actionPending={actionPending || completionPending || (activeBranch === "main" && seriesFinished)}
+                    canChooseChampions={canChooseChampions && Boolean(series)}
+                    championNames={championNames}
+                    draft={draft}
+                    onBan={startBan}
+                    onPick={startPick}
+                    teamId="team_a"
+                    teamName={teamAName}
+                  />
+                  <TeamDraftPanel
+                    actionPending={actionPending || completionPending || (activeBranch === "main" && seriesFinished)}
+                    canChooseChampions={canChooseChampions && Boolean(series)}
+                    championNames={championNames}
+                    draft={draft}
+                    onBan={startBan}
+                    onPick={startPick}
+                    teamId="team_b"
+                    teamName={teamBName}
+                  />
+                </div>
+
+                {!canChooseChampions ? (
+                  <p className="mt-4 rounded border border-amber-300/30 bg-amber-950/20 px-3 py-2 text-xs text-amber-100" role="status">
+                    Draft actions are unavailable until the GRID provider returns verified champion IDs. No placeholder identities are selectable.
+                  </p>
+                ) : null}
+
+                {feedback ? (
+                  <p
+                    aria-live="polite"
+                    className={`mt-4 rounded border px-3 py-2 text-sm ${
+                      feedback.kind === "success"
+                        ? "border-teal-300/40 bg-teal-950/30 text-teal-100"
+                        : "border-rose-400/40 bg-rose-950/30 text-rose-100"
+                    }`}
+                    role={feedback.kind === "error" ? "alert" : "status"}
+                  >
+                    {feedback.message}
+                  </p>
+                ) : null}
+
+                <footer className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4">
+                  <p className="text-xs text-slate-500">
+                    {draft.actions.filter((action) => action.kind === "pick").length}/10 picks
+                    <span className="px-2 text-slate-700">•</span>
+                    {draft.actions.filter((action) => action.kind === "ban").length}/10 bans
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      className="rounded border border-slate-600 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-slate-300 transition hover:border-rose-300 hover:text-rose-100 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-teal-300"
+                      disabled={draft.actions.length === 0 || actionPending || completionPending || (activeBranch === "main" && seriesFinished)}
+                      onClick={() => {
+                        commitDraft({ ...draftRef.current, actions: draftRef.current.actions.slice(0, -1) });
+                        setFeedback({ kind: "success", message: `Last ${activeBranch === "main" ? "main draft" : "scenario"} action undone.` });
+                      }}
+                      type="button"
+                    >
+                      Undo last action
+                    </button>
+                    {activeBranch === "main" ? (
+                      <>
+                        <button
+                          className="rounded bg-teal-400 px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#04202a] transition hover:bg-teal-300 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-amber-300"
+                          disabled={!completeDraft || actionPending || completionPending || seriesFinished}
+                          onClick={() => void completeCurrentGame("team_a")}
+                          type="button"
+                        >
+                          {completionPending ? "Recording…" : `${teamAName} wins`}
+                        </button>
+                        <button
+                          className="rounded bg-amber-300 px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#211a08] transition hover:bg-amber-200 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-teal-300"
+                          disabled={!completeDraft || actionPending || completionPending || seriesFinished}
+                          onClick={() => void completeCurrentGame("team_b")}
+                          type="button"
+                        >
+                          {completionPending ? "Recording…" : `${teamBName} wins`}
+                        </button>
+                      </>
+                    ) : (
+                      <p className="max-w-xs text-right text-[10px] text-slate-500">Scenario outcomes cannot be recorded as official game results.</p>
+                    )}
+                  </div>
+                </footer>
+                {activeBranch === "main" && !completeDraft && !seriesFinished ? (
+                  <p className="mt-2 text-right text-[10px] text-slate-500">Complete five bans and five picks per team to record a game.</p>
+                ) : null}
+              </section>
+
+              <aside className="space-y-4">
+                <section className="rounded-xl border border-slate-700 bg-[#091629] p-4">
+                  <h2 className="text-xs font-semibold uppercase tracking-[0.24em] text-amber-100">Series status</h2>
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <div className="rounded border border-slate-800 bg-[#050d19] p-3">
+                      <p className="text-[10px] uppercase text-slate-500">Completed games</p>
+                      <p className="mt-1 text-xl font-bold text-white">{completedGames.length}</p>
+                    </div>
+                    <div className="rounded border border-slate-800 bg-[#050d19] p-3">
+                      <p className="text-[10px] uppercase text-slate-500">Fearless locks</p>
+                      <p className="mt-1 text-xl font-bold text-white">
+                        {series.fearless
+                          ? new Set(completedGames.flatMap((game) => game.actions.filter((action) => action.kind === "pick").map((action) => action.champion_id))).size
+                          : 0}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="mt-3 text-xs leading-5 text-slate-400">
+                    Locks are derived from completed-game picks only. {series.fearless ? "Both teams share the global lock set." : "Fearless is disabled for this series."}
+                  </p>
+                </section>
+
+                <section className="rounded-xl border border-slate-700 bg-[#091629] p-4">
+                  <h2 className="text-xs font-semibold uppercase tracking-[0.24em] text-amber-100">Previous games</h2>
+                  {completedGames.length === 0 ? (
+                    <p className="mt-3 text-xs text-slate-500">No completed games in this browser session.</p>
+                  ) : (
+                    <ol className="mt-3 space-y-2">
+                      {completedGames.map((game) => (
+                        <li className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2 text-xs" key={game.game_number}>
+                          <span className="text-slate-400">Game {game.game_number}</span>
+                          <span className="font-medium text-slate-100">{getTeamName(series, game.winner)}</span>
+                          <span className="text-teal-300">WIN</span>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </section>
+
+                <section className="rounded-xl border border-slate-700 bg-[#091629] p-4">
+                  <h2 className="text-xs font-semibold uppercase tracking-[0.24em] text-amber-100">Data boundaries</h2>
+                  <ul className="mt-3 space-y-2 text-xs leading-5 text-slate-400">
+                    <li>GRID catalog entries are not guaranteed to cover every playable champion.</li>
+                    <li>Player assignments and complete role pools are not available from the current verified source.</li>
+                    <li>Scouting, evaluations, and saved-plan suggestions are owned by separate integrations and are not generated here.</li>
+                  </ul>
+                </section>
+              </aside>
+            </div>
+          </>
+        )}
+      </div>
+
+      <ChampionPicker
+        key={
+          selectionTarget
+            ? `${selectionTarget.kind}-${selectionTarget.teamId}-${selectionTarget.kind === "pick" ? selectionTarget.role : "ban"}`
+            : "closed"
+        }
+        champions={champions}
+        onClose={() => {
+          if (!actionPending) setSelectionTarget(null);
+        }}
+        onSelect={(champion) => void validateAndApply(champion)}
+        open={selectionTarget !== null}
+        title={pickerTitle}
+      />
+    </main>
+  );
+}
