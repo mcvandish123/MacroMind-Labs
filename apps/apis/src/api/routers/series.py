@@ -1,21 +1,215 @@
-from fastapi import APIRouter, HTTPException
+"""Series Setup: series settings, map scenarios, runs, notes and the planner handoff."""
 
-from api.schemas.series import Series, SeriesCreate
+from fastapi import APIRouter, HTTPException, Response, status
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
+
+from api.schemas.series import (
+    MapLayout,
+    PlannerHandoff,
+    Scenario,
+    ScenarioCreate,
+    ScenarioNotesUpdate,
+    ScenarioRunRequest,
+    ScenarioRunResult,
+    ScenarioSave,
+    Series,
+    SeriesSetupCreate,
+    SeriesUpdate,
+)
+from api.services.series_map_simulation import map_layout, run_scenario
+from api.services.series_store import (
+    ScenarioLimitError,
+    ScenarioNotFoundError,
+    SeriesNotFoundError,
+    store,
+)
 
 router = APIRouter(prefix="/series", tags=["series"])
 
-_store: dict[int, Series] = {}
+SERIES_NOT_FOUND = "Series not found"
+SCENARIO_NOT_FOUND = "Scenario not found"
 
 
-@router.post("", response_model=Series, status_code=201)
-def create_series(body: SeriesCreate) -> Series:
-    series = Series(id=len(_store) + 1, **body.model_dump())
-    _store[series.id] = series
-    return series
+def _series_not_found() -> HTTPException:
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=SERIES_NOT_FOUND)
+
+
+def _scenario_not_found() -> HTTPException:
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=SCENARIO_NOT_FOUND)
+
+
+def _get_series(series_id: int) -> Series:
+    try:
+        return store.get_series(series_id)
+    except SeriesNotFoundError:
+        raise _series_not_found() from None
+
+
+def _get_scenario(series_id: int, scenario_id: int) -> Scenario:
+    try:
+        return store.get_scenario(series_id, scenario_id)
+    except SeriesNotFoundError:
+        raise _series_not_found() from None
+    except ScenarioNotFoundError:
+        raise _scenario_not_found() from None
+
+
+# --- Map layout (declared before /{series_id} routes) -------------------------
+
+
+@router.get("/map-layout", response_model=MapLayout)
+def get_map_layout() -> MapLayout:
+    """Coordinates, objectives, radii and styles the map editor and runs use."""
+    return map_layout()
+
+
+# --- Series settings ----------------------------------------------------------
+
+
+@router.post("", response_model=Series, status_code=status.HTTP_201_CREATED)
+def create_series(body: SeriesSetupCreate) -> Series:
+    return store.create_series(body)
+
+
+@router.get("", response_model=list[Series])
+def list_series() -> list[Series]:
+    return store.list_series()
 
 
 @router.get("/{series_id}", response_model=Series)
 def get_series(series_id: int) -> Series:
-    if series_id not in _store:
-        raise HTTPException(status_code=404, detail="Series not found")
-    return _store[series_id]
+    return _get_series(series_id)
+
+
+@router.patch("/{series_id}", response_model=Series)
+def update_series(series_id: int, body: SeriesUpdate) -> Series:
+    try:
+        return store.update_series(series_id, body)
+    except SeriesNotFoundError:
+        raise _series_not_found() from None
+    except ValidationError as error:
+        raise RequestValidationError(
+            error.errors(include_url=False, include_context=False)
+        ) from None
+
+
+@router.delete("/{series_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_series(series_id: int) -> Response:
+    try:
+        store.delete_series(series_id)
+    except SeriesNotFoundError:
+        raise _series_not_found() from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- Map scenarios ------------------------------------------------------------
+
+
+@router.post(
+    "/{series_id}/scenarios",
+    response_model=Scenario,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_scenario(series_id: int, body: ScenarioCreate | None = None) -> Scenario:
+    try:
+        return store.create_scenario(series_id, body or ScenarioCreate())
+    except SeriesNotFoundError:
+        raise _series_not_found() from None
+    except ScenarioLimitError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from None
+
+
+@router.get("/{series_id}/scenarios", response_model=list[Scenario])
+def list_scenarios(series_id: int) -> list[Scenario]:
+    try:
+        return store.list_scenarios(series_id)
+    except SeriesNotFoundError:
+        raise _series_not_found() from None
+
+
+@router.get("/{series_id}/scenarios/{scenario_id}", response_model=Scenario)
+def get_scenario(series_id: int, scenario_id: int) -> Scenario:
+    return _get_scenario(series_id, scenario_id)
+
+
+@router.put("/{series_id}/scenarios/{scenario_id}", response_model=Scenario)
+def save_scenario(series_id: int, scenario_id: int, body: ScenarioSave) -> Scenario:
+    """Save the map plan. A changed plan clears the old run result."""
+    try:
+        return store.save_scenario(series_id, scenario_id, body)
+    except SeriesNotFoundError:
+        raise _series_not_found() from None
+    except ScenarioNotFoundError:
+        raise _scenario_not_found() from None
+
+
+@router.delete(
+    "/{series_id}/scenarios/{scenario_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+def delete_scenario(series_id: int, scenario_id: int) -> Response:
+    try:
+        store.delete_scenario(series_id, scenario_id)
+    except SeriesNotFoundError:
+        raise _series_not_found() from None
+    except ScenarioNotFoundError:
+        raise _scenario_not_found() from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put("/{series_id}/scenarios/{scenario_id}/notes", response_model=Scenario)
+def update_scenario_notes(
+    series_id: int, scenario_id: int, body: ScenarioNotesUpdate
+) -> Scenario:
+    try:
+        return store.update_notes(series_id, scenario_id, body.notes)
+    except SeriesNotFoundError:
+        raise _series_not_found() from None
+    except ScenarioNotFoundError:
+        raise _scenario_not_found() from None
+
+
+@router.post(
+    "/{series_id}/scenarios/{scenario_id}/run", response_model=ScenarioRunResult
+)
+def run_map_scenario(
+    series_id: int, scenario_id: int, body: ScenarioRunRequest | None = None
+) -> ScenarioRunResult:
+    """Run the saved plan (result is stored) or, with ``elements``, preview unsaved edits."""
+    series = _get_series(series_id)
+    scenario = _get_scenario(series_id, scenario_id)
+    unsaved = body.elements if body is not None else None
+    preview = unsaved is not None
+    result = run_scenario(
+        series,
+        unsaved if unsaved is not None else scenario.elements,
+        team_a_style=scenario.team_a_style,
+        team_b_style=scenario.team_b_style,
+        used_unsaved_elements=preview,
+    )
+    if not preview:
+        try:
+            store.store_result(series_id, scenario_id, result)
+        except (SeriesNotFoundError, ScenarioNotFoundError):
+            raise _scenario_not_found() from None
+    return result
+
+
+# --- Handoff to the Series Planner ----------------------------------------------
+
+
+@router.get("/{series_id}/planner-handoff", response_model=PlannerHandoff)
+def get_planner_handoff(series_id: int) -> PlannerHandoff:
+    """Series settings plus saved scenarios, in the shape the planner expects."""
+    series = _get_series(series_id)
+    try:
+        scenarios = store.list_scenarios(series_id)
+    except SeriesNotFoundError:
+        raise _series_not_found() from None
+    return PlannerHandoff(
+        series_id=series.id,
+        series=series.planner_config(),
+        team_names={"team_a": series.blue_team, "team_b": series.red_team},
+        team_styles={"team_a": series.team_a_style, "team_b": series.team_b_style},
+        saved_scenarios=[s for s in scenarios if s.saved_at is not None],
+    )

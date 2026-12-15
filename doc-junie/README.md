@@ -12,7 +12,7 @@ How MacroMind Labs used JetBrains tools and Junie to build the project.
 
 ## Feature Logs
 - [Series Planner](planner.md)
-- [What-If Branching](what-if.md)
+- [Series Setup](series-setup.md)
 - [Scouting Report](scouting.md)
 - [Stage Mode](stage-mode.md)
 - [AI Rival Coach](ai-coach.md)
