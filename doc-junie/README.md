@@ -16,6 +16,7 @@ How MacroMind Labs used JetBrains tools and Junie to build the project.
 - [Scouting Report](scouting.md)
 - [Stage Mode](stage-mode.md)
 - [AI Rival Coach](ai-coach.md)
+- [Supabase](supabase.md)
 
 
 ## Highlights
