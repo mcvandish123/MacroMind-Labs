@@ -1,0 +1,37 @@
+## LOGS:
+
+### 2026-12-15 · Benjamin Asjali · Series Setup (issue pending)
+- **Tool:** Claude Code (Claude Opus 5.5) in PyCharm
+- **Asked:** Read the project context file and summarize the project, its rules, and what each feature still needs.
+- **Produced:** A summary of the stack, the finished Series Planner, the empty placeholder features, the GRID data rules, and known issues.
+- **Changed:** Nothing; Benjamin chose Series Setup as his feature from the summary.
+- **Result:** Confirmed Series Setup had to keep the planner's `blue_team`/`red_team`/`best_of`/`fearless` fields so Series Planner keeps working.
+- **Time saved:** Not measured
+- **PR:** Not opened yet
+
+### 2026-12-15 · Benjamin Asjali · Series Setup (issue pending)
+- **Tool:** Claude Code (Claude Opus 5.5) in PyCharm
+- **Asked:** Build the Series Setup backend from the feature description and mockup: team names, Bo3/Bo5, Fearless toggle, a scenario style per team, map scenarios, Run Scenario, results, coach notes, and a handoff to Series Planner.
+- **Produced:** Extended `apps/apis/src/api/schemas/series.py` and `apps/apis/src/api/routers/series.py`; added `apps/apis/src/api/services/series_store.py` (in-memory store) and `apps/apis/src/api/services/series_map_simulation.py` (rule-based run); added `apps/apis/tests/test_series_setup.py`.
+- **Changed:** Benjamin paused the work to switch to the `feat/series-setup` branch before any files were written. Claude fixed two Ruff warnings and replaced the old `len(_store) + 1` series ids, which could repeat after a delete.
+- **Result:** 56 backend tests passed (29 new, all with made-up data) and `uv run ruff check .` was clean. The run uses only the coach's own map plan, no GRID data.
+- **Time saved:** Not measured
+- **PR:** Not opened yet
+
+### 2026-12-15 · Benjamin Asjali · Series Setup (issue pending)
+- **Tool:** Claude Code (Claude Opus 5.5) in PyCharm
+- **Asked:** Build the Series Setup frontend page, even if incomplete, and put its button next to the Series Planner button.
+- **Produced:** `apps/web/src/app/series-setup/` (`page.tsx`, `SeriesSetupBoard.tsx`, `setup-state.ts`, and `components/SeriesSettingsForm.tsx`, `MapEditor.tsx`, `ResultsPanel.tsx`); added Series Setup calls to `apps/web/src/services/api.ts` and the "Open Series Setup" button to `apps/web/src/app/page.tsx`.
+- **Changed:** Claude read the Next.js 16 docs in `node_modules/next/dist/docs/` first, as `AGENTS.md` requires. The map is an original SVG drawing, not the game's map art from the mockup.
+- **Result:** `npm run lint` passed. "Continue to Series Planner" opens `/series-planner?seriesId=N`, so the planner loads the series directly.
+- **Time saved:** Not measured
+- **PR:** Not opened yet
+
+### 2026-12-15 · Benjamin Asjali · Series Setup (issue pending)
+- **Tool:** Claude Code (Claude Opus 5.5) in PyCharm, using headless Chrome
+- **Asked:** Check that the page works end to end in a real browser.
+- **Produced:** A browser run through creating a series, editing settings, adding a scenario, placing and moving icons, drawing paths, running, saving, writing notes, and opening Series Planner.
+- **Changed:** Saving after a preview run cleared the result on screen; it now re-runs the saved plan so the result is kept and stored. Playback was slowed so the movement is easy to follow.
+- **Result:** No console errors, and Series Planner loaded the new series. `npm run build` still fails on other features' empty placeholder pages. Starting the backend needed `uv run python -m fastapi dev` because the `.venv` was created before the folder moved.
+- **Time saved:** Not measured
+- **PR:** Not opened yet

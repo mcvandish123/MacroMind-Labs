@@ -91,6 +91,127 @@ export type GameCompletionResult =
     }
   | { status: "rejected"; rejection: DraftRejection };
 
+// --- Series Setup ---
+
+export type ScenarioStyle =
+  | "balanced"
+  | "early_aggression"
+  | "scaling"
+  | "objective_control"
+  | "teamfight"
+  | "split_push"
+  | "vision_control";
+
+export type MapRole = "top" | "jungle" | "mid" | "bot" | "support";
+export type MapElementKind = "champion" | "ward";
+export type ObjectiveName = "dragon" | "baron";
+
+export type SeriesSetupCreate = SeriesCreate & {
+  team_a_style?: ScenarioStyle;
+  team_b_style?: ScenarioStyle;
+};
+
+export type SeriesSetup = Series & {
+  team_a_style: ScenarioStyle;
+  team_b_style: ScenarioStyle;
+  created_at: string;
+  updated_at: string;
+  scenario_count: number;
+};
+
+export type SeriesSetupUpdate = Partial<SeriesSetupCreate>;
+
+/** Minimap point in percent, origin top-left. Team A (blue) base is bottom-left. */
+export type MapPoint = { x: number; y: number };
+
+export type MapElement = {
+  id: string;
+  kind: MapElementKind;
+  team: TeamId;
+  role: MapRole | null;
+  label?: string | null;
+  position: MapPoint;
+  path: MapPoint[];
+};
+
+export type RunEvent = {
+  tick: number;
+  type: "fight" | "standoff" | "objective";
+  winner: TeamId | null;
+  objective: ObjectiveName | null;
+  participants: string[];
+  eliminated: string[];
+  position: MapPoint;
+  description: string;
+};
+
+export type RunFrame = {
+  tick: number;
+  positions: { element_id: string; x: number; y: number; alive: boolean }[];
+};
+
+export type TeamRunScore = { kills: number; objectives: ObjectiveName[]; points: number };
+
+export type ScenarioRunResult = {
+  outcome: TeamId | "even" | "no_action";
+  headline: string;
+  summary: string;
+  team_a: TeamRunScore;
+  team_b: TeamRunScore;
+  team_a_style: ScenarioStyle;
+  team_b_style: ScenarioStyle;
+  duration_ticks: number;
+  truncated: boolean;
+  events: RunEvent[];
+  frames: RunFrame[];
+  used_unsaved_elements: boolean;
+  ran_at: string;
+  disclaimer: string;
+};
+
+export type MapScenario = {
+  id: number;
+  series_id: number;
+  name: string;
+  elements: MapElement[];
+  team_a_style: ScenarioStyle | null;
+  team_b_style: ScenarioStyle | null;
+  notes: string;
+  saved_at: string | null;
+  last_result: ScenarioRunResult | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ScenarioSaveBody = {
+  name: string;
+  elements: MapElement[];
+  team_a_style?: ScenarioStyle | null;
+  team_b_style?: ScenarioStyle | null;
+};
+
+export type MapLayout = {
+  width: number;
+  height: number;
+  origin: "top_left";
+  team_a_base: MapPoint;
+  team_b_base: MapPoint;
+  objectives: { name: ObjectiveName; position: MapPoint; points: number }[];
+  engage_radius: number;
+  ward_radius: number;
+  objective_radius: number;
+  speed_per_tick: number;
+  styles: ScenarioStyle[];
+};
+
+export type PlannerHandoff = {
+  series_id: number;
+  series: SeriesConfig;
+  team_names: Record<TeamId, string>;
+  team_styles: Record<TeamId, ScenarioStyle>;
+  saved_scenarios: MapScenario[];
+};
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     ...init,
@@ -98,6 +219,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     throw new Error(`API ${res.status}: ${await res.text()}`);
+  }
+  if (res.status === 204) {
+    return undefined as T;
   }
   return res.json() as Promise<T>;
 }
@@ -107,6 +231,34 @@ export const api = {
   createSeries: (body: SeriesCreate) =>
     request<Series>("/series", { method: "POST", body: JSON.stringify(body) }),
   getSeries: (id: number) => request<Series>(`/series/${id}`),
+  // Series Setup
+  createSeriesSetup: (body: SeriesSetupCreate) =>
+    request<SeriesSetup>("/series", { method: "POST", body: JSON.stringify(body) }),
+  getSeriesSetup: (id: number) => request<SeriesSetup>(`/series/${id}`),
+  updateSeriesSetup: (id: number, body: SeriesSetupUpdate) =>
+    request<SeriesSetup>(`/series/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  getMapLayout: () => request<MapLayout>("/series/map-layout"),
+  listScenarios: (seriesId: number) => request<MapScenario[]>(`/series/${seriesId}/scenarios`),
+  createScenario: (seriesId: number, body: { name?: string } = {}) =>
+    request<MapScenario>(`/series/${seriesId}/scenarios`, { method: "POST", body: JSON.stringify(body) }),
+  saveScenario: (seriesId: number, scenarioId: number, body: ScenarioSaveBody) =>
+    request<MapScenario>(`/series/${seriesId}/scenarios/${scenarioId}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  deleteScenario: (seriesId: number, scenarioId: number) =>
+    request<void>(`/series/${seriesId}/scenarios/${scenarioId}`, { method: "DELETE" }),
+  updateScenarioNotes: (seriesId: number, scenarioId: number, notes: string) =>
+    request<MapScenario>(`/series/${seriesId}/scenarios/${scenarioId}/notes`, {
+      method: "PUT",
+      body: JSON.stringify({ notes }),
+    }),
+  runScenario: (seriesId: number, scenarioId: number, unsavedElements?: MapElement[]) =>
+    request<ScenarioRunResult>(`/series/${seriesId}/scenarios/${scenarioId}/run`, {
+      method: "POST",
+      body: JSON.stringify(unsavedElements ? { elements: unsavedElements } : {}),
+    }),
+  getPlannerHandoff: (seriesId: number) => request<PlannerHandoff>(`/series/${seriesId}/planner-handoff`),
   getChampions: () => request<ChampionCatalogResponse>("/champions"),
   validatePlannerAction: (body: ActionValidationRequest) =>
     request<ActionValidationResult>("/planner/validate-action", {
