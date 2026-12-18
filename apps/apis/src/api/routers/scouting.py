@@ -1,0 +1,58 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
+
+from api.schemas.scouting import (
+    ScoutingGameSummary,
+    ScoutingReport,
+    ScoutingSide,
+    ScoutingSummaryNormalizeRequest,
+    ScoutingTeamsResponse,
+)
+from api.services.data_loader import GridDataLoader
+from api.services.scouting_stats import ScoutingStatsService
+
+router = APIRouter(prefix="/scouting", tags=["scouting"])
+stats_service = ScoutingStatsService(GridDataLoader())
+
+
+def get_scouting_stats_service() -> ScoutingStatsService:
+    return stats_service
+
+
+@router.get("/teams", response_model=ScoutingTeamsResponse)
+def get_scouting_teams(
+    service: Annotated[ScoutingStatsService, Depends(get_scouting_stats_service)],
+) -> ScoutingTeamsResponse:
+    """List name-labeled GRID teams available for historical report selection."""
+    return service.get_teams()
+
+
+@router.get("/report", response_model=ScoutingReport)
+def get_scouting_report(
+    team_id: Annotated[str, Query(min_length=1, max_length=128, pattern=r".*\S.*")],
+    *,
+    side: ScoutingSide | None = None,
+    game_number: Annotated[int | None, Query(ge=1)] = None,
+    score_before: Annotated[str | None, Query(pattern=r"^\d{1,3}-\d{1,3}$")] = None,
+    service: Annotated[ScoutingStatsService, Depends(get_scouting_stats_service)],
+) -> ScoutingReport:
+    """Return sample-aware historical observations for one GRID team identifier."""
+    return service.get_report(
+        team_id,
+        side=side,
+        game_number=game_number,
+        score_before=score_before,
+    )
+
+
+@router.post("/summaries/normalize", response_model=ScoutingGameSummary)
+def normalize_game_summary(request: ScoutingSummaryNormalizeRequest) -> ScoutingGameSummary:
+    """Validate the shape of an official Planner completion for browser-local storage."""
+    return ScoutingGameSummary(
+        series_id=request.series_id,
+        game_number=request.completed_game.game_number,
+        completed_game=request.completed_game,
+        score=request.score,
+        confidence=request.confidence,
+    )

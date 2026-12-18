@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.core.config import settings
-from api.routers import champions, planner, series
+from api.routers import champions, planner, scouting, series
 
 app = FastAPI(title="MacroMind-Labs")
 
@@ -22,3 +22,4 @@ def health() -> dict[str, str]:
 app.include_router(series.router)
 app.include_router(champions.router)
 app.include_router(planner.router)
+app.include_router(scouting.router)
