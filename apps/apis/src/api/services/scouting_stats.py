@@ -1,0 +1,465 @@
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+
+from api.schemas.scouting import (
+    ChampionObservation,
+    DraftKind,
+    FearlessFallbackAnalysis,
+    RecentChampionChange,
+    RecentChanges,
+    ScoutingConfidence,
+    ScoutingCoverage,
+    ScoutingGame,
+    ScoutingReport,
+    ScoutingReportFilters,
+    ScoutingSampleCounts,
+    ScoutingTeam,
+    ScoutingTeamOption,
+    ScoutingTeamsResponse,
+)
+from api.services.data_loader import ScoutingDataProvider
+
+MINIMUM_CONFIDENCE_SAMPLE = 5
+MEDIUM_CONFIDENCE_SAMPLE = 20
+HIGH_CONFIDENCE_SAMPLE = 50
+RECENT_PERIOD_SIZE = 10
+MINIMUM_COMPARISON_SAMPLE = 5
+
+METHODOLOGY = [
+    "A champion count is the number of distinct qualifying team-games containing that pick or team-issued ban.",
+    "Pick and ban rates use only filtered team-games with complete draft coverage; partial and missing drafts are excluded.",
+    "Rates are proportions from 0 to 1; each observation includes its numerator, denominator, and eligible-game sample size.",
+    "Confidence tiers describe eligible sample size, not calibrated statistical certainty: fewer than 5 is insufficient, 5–19 Low, 20–49 Medium, and 50+ High.",
+    "Pre-game scores count only earlier numbered games in the same series with known results; unknown score histories are not guessed.",
+    "Recent changes compare the latest 10 dated eligible games with the immediately preceding 10; changes are suppressed unless both periods contain at least 5 games.",
+]
+
+
+@dataclass(frozen=True)
+class _TeamGame:
+    series_id: str
+    game: ScoutingGame
+    team: ScoutingTeam
+    opponent: ScoutingTeam
+    score_before: tuple[int, int] | None
+
+
+class ScoutingStatsService:
+    def __init__(self, provider: ScoutingDataProvider):
+        self.provider = provider
+
+    def get_teams(self) -> ScoutingTeamsResponse:
+        series_ids = self.provider.list_series_ids()
+        loaded = [self.provider.load_series(series_id) for series_id in series_ids]
+        valid_series = [series for series in loaded if series.valid_session_count > 0]
+        partial_series = sum(series.status == "partial" for series in loaded)
+        unavailable_series = sum(series.status == "unavailable" for series in loaded)
+        warnings = list(dict.fromkeys(warning for series in loaded for warning in series.warnings))[:20]
+
+        if not series_ids or not valid_series:
+            message = "No complete, valid GRID series data is available for team selection."
+            return ScoutingTeamsResponse(
+                status="unavailable",
+                indexed_series=len(series_ids),
+                series_with_valid_sessions=len(valid_series),
+                partial_series=partial_series,
+                unavailable_series=unavailable_series,
+                warnings=[*warnings, message],
+                message=message,
+            )
+
+        names_by_team: dict[str, Counter[str]] = defaultdict(Counter)
+        series_by_team: dict[str, set[str]] = defaultdict(set)
+        for series in valid_series:
+            for game in series.games:
+                for team in game.teams:
+                    series_by_team[team.team_id].add(series.series_id)
+                    if team.name:
+                        names_by_team[team.team_id][team.name] += 1
+
+        teams = []
+        for team_id, series_set in series_by_team.items():
+            name_counts = names_by_team[team_id]
+            if name_counts:
+                top_count = name_counts.most_common(1)[0][1]
+                top_names = [name for name, count in name_counts.items() if count == top_count]
+                name = top_names[0] if len(top_names) == 1 else None
+            else:
+                name = None
+            teams.append(
+                ScoutingTeamOption(
+                    team_id=team_id,
+                    name=name,
+                    series_count=len(series_set),
+                )
+            )
+        teams.sort(key=lambda team: ((team.name or team.team_id).casefold(), team.team_id))
+
+        if not teams:
+            status = "empty"
+            message = "No team identifiers are available in valid GRID game records."
+        elif partial_series or unavailable_series:
+            status = "partial"
+            message = "Some indexed series are incomplete; team options use only valid GRID sessions."
+        else:
+            status = "available"
+            message = None
+
+        return ScoutingTeamsResponse(
+            status=status,
+            teams=teams,
+            indexed_series=len(series_ids),
+            series_with_valid_sessions=len(valid_series),
+            partial_series=partial_series,
+            unavailable_series=unavailable_series,
+            warnings=warnings,
+            message=message,
+        )
+
+    def get_report(
+        self,
+        team_id: str,
+        *,
+        side: str | None = None,
+        game_number: int | None = None,
+        score_before: str | None = None,
+    ) -> ScoutingReport:
+        team_id = team_id.strip()
+        filters = ScoutingReportFilters(
+            side=side,
+            game_number=game_number,
+            score_before=score_before,
+        )
+        series_ids = self.provider.list_series_ids()
+        loaded = [self.provider.load_series(series_id) for series_id in series_ids]
+        valid_series = [series for series in loaded if series.valid_session_count > 0]
+        warnings = list(dict.fromkeys(warning for series in loaded for warning in series.warnings))[:20]
+
+        if not series_ids or not valid_series:
+            return self._empty_report(
+                team_id,
+                filters,
+                status="unavailable",
+                series_count=len(series_ids),
+                warnings=warnings,
+                message="No complete, valid GRID series data is available for scouting.",
+            )
+
+        games_by_series: dict[str, dict[str, ScoutingGame]] = defaultdict(dict)
+        team_name: str | None = None
+        for series in valid_series:
+            for game in series.games:
+                team = next((candidate for candidate in game.teams if candidate.team_id == team_id), None)
+                if team is None:
+                    continue
+                team_name = team_name or team.name
+                existing = games_by_series[series.series_id].get(game.game_id)
+                if existing is None or game.session_number > existing.session_number:
+                    games_by_series[series.series_id][game.game_id] = game
+
+        team_games = self._with_pre_game_scores(team_id, games_by_series)
+        side_unknown = sum(entry.team.side is None for entry in team_games)
+        score_unknown = sum(entry.score_before is None for entry in team_games)
+        eligible_by_filter = [
+            entry
+            for entry in team_games
+            if game_number is None or entry.game.game_number == game_number
+        ]
+        unsupported_fields = ["fearless_fallback"]
+        if side is not None and any(entry.team.side is None for entry in eligible_by_filter):
+            unsupported_fields.append("side")
+        side_filtered = [
+            entry
+            for entry in eligible_by_filter
+            if side is None or entry.team.side == side
+        ]
+        if score_before is not None and any(entry.score_before is None for entry in side_filtered):
+            unsupported_fields.append("score_before")
+        filtered_games = [
+            entry
+            for entry in side_filtered
+            if score_before is None or self._format_score(entry.score_before) == score_before
+        ]
+        complete_games = [
+            entry for entry in filtered_games if entry.game.draft_coverage == "complete"
+        ]
+        coverage = ScoutingCoverage(
+            indexed_series=len(series_ids),
+            series_with_valid_sessions=len(valid_series),
+            unavailable_series=sum(series.status == "unavailable" for series in loaded),
+            partial_series=sum(series.status == "partial" for series in loaded),
+            complete_draft_games=sum(entry.game.draft_coverage == "complete" for entry in team_games),
+            partial_draft_games=sum(entry.game.draft_coverage == "partial" for entry in team_games),
+            missing_draft_games=sum(entry.game.draft_coverage == "missing" for entry in team_games),
+            games_without_dates=sum(entry.game.started_at is None for entry in team_games),
+            games_without_side=side_unknown,
+            games_without_pre_game_score=score_unknown,
+        )
+        samples = ScoutingSampleCounts(
+            team_games_considered=len(team_games),
+            filter_matched_team_games=len(filtered_games),
+            pick_denominator=len(complete_games),
+            ban_denominator=len(complete_games),
+        )
+        picks = self._observations(complete_games, "pick")
+        bans = self._observations(complete_games, "ban")
+        pick_confidence = self._confidence(len(complete_games))
+        ban_confidence = self._confidence(len(complete_games))
+        recent_changes = self._recent_changes(complete_games)
+
+        has_partial_data = any(
+            series.status != "available"
+            or any(game.draft_coverage != "complete" for game in series.games)
+            for series in valid_series
+        )
+        if not team_games or (not filtered_games and not unsupported_fields[1:]):
+            status = "empty"
+        elif has_partial_data or unsupported_fields[1:] or len(complete_games) != len(filtered_games):
+            status = "partial"
+        else:
+            status = "available"
+
+        return ScoutingReport(
+            status=status,
+            team_id=team_id,
+            team_name=team_name,
+            filters=filters,
+            picks=picks,
+            bans=bans,
+            samples=samples,
+            coverage=coverage,
+            pick_confidence=pick_confidence,
+            ban_confidence=ban_confidence,
+            recent_changes=recent_changes,
+            fearless_fallback=FearlessFallbackAnalysis(
+                message=(
+                    "GRID feeds do not establish Fearless lock scope, champion availability, "
+                    "and comparable role or player context; no fallback is inferred."
+                )
+            ),
+            unsupported_fields=unsupported_fields,
+            warnings=warnings,
+            methodology=METHODOLOGY,
+        )
+
+    @staticmethod
+    def _with_pre_game_scores(
+        team_id: str,
+        games_by_series: dict[str, dict[str, ScoutingGame]],
+    ) -> list[_TeamGame]:
+        result: list[_TeamGame] = []
+        for series_id, unique_games in games_by_series.items():
+            by_number: dict[int, list[ScoutingGame]] = defaultdict(list)
+            for game in unique_games.values():
+                by_number[game.game_number].append(game)
+            wins: Counter[str] = Counter()
+            score_known = True
+            expected_game_number = 1
+            for number in sorted(by_number):
+                numbered_games = by_number[number]
+                if number != expected_game_number or len(numbered_games) != 1:
+                    score_known = False
+                for game in numbered_games:
+                    team = next(candidate for candidate in game.teams if candidate.team_id == team_id)
+                    opponent = next(candidate for candidate in game.teams if candidate.team_id != team_id)
+                    score = (wins[team_id], wins[opponent.team_id]) if score_known else None
+                    result.append(_TeamGame(series_id, game, team, opponent, score))
+                    if game.winner_team_id is None or len(numbered_games) != 1:
+                        score_known = False
+                    else:
+                        wins[game.winner_team_id] += 1
+                expected_game_number = number + 1
+        return result
+
+    @classmethod
+    def _observations(
+        cls,
+        games: list[_TeamGame],
+        kind: DraftKind,
+    ) -> list[ChampionObservation]:
+        counts: Counter[str] = Counter()
+        names: dict[str, str] = {}
+        for entry in games:
+            champions: set[str] = set()
+            for action in entry.game.draft_actions:
+                if action.team_id == entry.team.team_id and action.kind == kind:
+                    champions.add(action.champion_id)
+                    if action.champion_name:
+                        names.setdefault(action.champion_id, action.champion_name)
+            counts.update(champions)
+        denominator = len(games)
+        confidence = cls._confidence(denominator).tier
+        return [
+            ChampionObservation(
+                champion_id=champion_id,
+                champion_name=names.get(champion_id),
+                count=count,
+                denominator=denominator,
+                rate=count / denominator if denominator else 0,
+                sample_size=denominator,
+                confidence=confidence,
+            )
+            for champion_id, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+        ]
+
+    @staticmethod
+    def _confidence(sample_size: int) -> ScoutingConfidence:
+        if sample_size < MINIMUM_CONFIDENCE_SAMPLE:
+            tier = "insufficient_data"
+        elif sample_size < MEDIUM_CONFIDENCE_SAMPLE:
+            tier = "low"
+        elif sample_size < HIGH_CONFIDENCE_SAMPLE:
+            tier = "medium"
+        else:
+            tier = "high"
+        return ScoutingConfidence(
+            tier=tier,
+            sample_size=sample_size,
+            methodology=(
+                "Sample-size descriptor only; not a calibrated probability or statistical certainty."
+            ),
+        )
+
+    @classmethod
+    def _recent_changes(cls, games: list[_TeamGame]) -> RecentChanges:
+        dated_games = sorted(
+            (entry for entry in games if entry.game.started_at is not None),
+            key=lambda entry: (
+                entry.game.started_at,
+                entry.series_id,
+                entry.game.game_number,
+                entry.game.game_id,
+            ),
+        )
+        recent = dated_games[-RECENT_PERIOD_SIZE:]
+        previous = dated_games[-2 * RECENT_PERIOD_SIZE : -RECENT_PERIOD_SIZE]
+        if not dated_games:
+            return RecentChanges(
+                status="unavailable",
+                recent_games=0,
+                previous_games=0,
+                message="No dated eligible team-games are available for comparison.",
+            )
+        if len(recent) < MINIMUM_COMPARISON_SAMPLE or len(previous) < MINIMUM_COMPARISON_SAMPLE:
+            return RecentChanges(
+                status="insufficient_data",
+                recent_games=len(recent),
+                previous_games=len(previous),
+                recent_start=recent[0].game.started_at,
+                recent_end=recent[-1].game.started_at,
+                previous_start=previous[0].game.started_at if previous else None,
+                previous_end=previous[-1].game.started_at if previous else None,
+                message="At least 5 dated eligible games in each comparison period are required.",
+            )
+
+        changes: list[RecentChampionChange] = []
+        for kind in ("pick", "ban"):
+            recent_counts, recent_names = cls._counts_by_champion(recent, kind)
+            previous_counts, previous_names = cls._counts_by_champion(previous, kind)
+            for champion_id in sorted(recent_counts.keys() | previous_counts.keys()):
+                recent_count = recent_counts[champion_id]
+                previous_count = previous_counts[champion_id]
+                recent_rate = recent_count / len(recent)
+                previous_rate = previous_count / len(previous)
+                delta = recent_rate - previous_rate
+                if delta == 0:
+                    continue
+                changes.append(
+                    RecentChampionChange(
+                        kind=kind,
+                        champion_id=champion_id,
+                        champion_name=recent_names.get(champion_id)
+                        or previous_names.get(champion_id),
+                        recent_count=recent_count,
+                        previous_count=previous_count,
+                        recent_games=len(recent),
+                        previous_games=len(previous),
+                        recent_rate=recent_rate,
+                        previous_rate=previous_rate,
+                        rate_delta=delta,
+                    )
+                )
+        changes.sort(key=lambda item: (-abs(item.rate_delta), item.kind, item.champion_id))
+        return RecentChanges(
+            status="available",
+            recent_games=len(recent),
+            previous_games=len(previous),
+            recent_start=recent[0].game.started_at,
+            recent_end=recent[-1].game.started_at,
+            previous_start=previous[0].game.started_at,
+            previous_end=previous[-1].game.started_at,
+            items=changes,
+        )
+
+    @staticmethod
+    def _counts_by_champion(
+        games: list[_TeamGame],
+        kind: DraftKind,
+    ) -> tuple[Counter[str], dict[str, str]]:
+        counts: Counter[str] = Counter()
+        names: dict[str, str] = {}
+        for entry in games:
+            champions = {
+                action.champion_id
+                for action in entry.game.draft_actions
+                if action.team_id == entry.team.team_id and action.kind == kind
+            }
+            counts.update(champions)
+            for action in entry.game.draft_actions:
+                if action.team_id == entry.team.team_id and action.kind == kind and action.champion_name:
+                    names.setdefault(action.champion_id, action.champion_name)
+        return counts, names
+
+    @staticmethod
+    def _format_score(score: tuple[int, int] | None) -> str | None:
+        return f"{score[0]}-{score[1]}" if score is not None else None
+
+    @classmethod
+    def _empty_report(
+        cls,
+        team_id: str,
+        filters: ScoutingReportFilters,
+        *,
+        status: str,
+        series_count: int,
+        warnings: list[str],
+        message: str,
+    ) -> ScoutingReport:
+        confidence = cls._confidence(0)
+        return ScoutingReport(
+            status=status,
+            team_id=team_id,
+            filters=filters,
+            samples=ScoutingSampleCounts(
+                team_games_considered=0,
+                filter_matched_team_games=0,
+                pick_denominator=0,
+                ban_denominator=0,
+            ),
+            coverage=ScoutingCoverage(
+                indexed_series=series_count,
+                series_with_valid_sessions=0,
+                unavailable_series=series_count,
+                partial_series=0,
+                complete_draft_games=0,
+                partial_draft_games=0,
+                missing_draft_games=0,
+                games_without_dates=0,
+                games_without_side=0,
+                games_without_pre_game_score=0,
+            ),
+            pick_confidence=confidence,
+            ban_confidence=confidence,
+            recent_changes=RecentChanges(
+                status="unavailable",
+                recent_games=0,
+                previous_games=0,
+                message=message,
+            ),
+            fearless_fallback=FearlessFallbackAnalysis(
+                message="GRID does not provide evidence to determine Fearless fallback behavior."
+            ),
+            unsupported_fields=["fearless_fallback"],
+            warnings=[*warnings, message],
+            methodology=METHODOLOGY,
+        )

@@ -1,3 +1,29 @@
+import type {
+  ScoutingConfidence,
+  ScoutingReportRequestFilters,
+  ScoutingReportResponse,
+  ScoutingTeamsResponse,
+} from "./api-types";
+
+export type {
+  ChampionObservation,
+  FearlessFallbackAnalysis,
+  RecentChanges,
+  RecentChampionChange,
+  RecentChangesStatus,
+  ScoutingConfidence,
+  ScoutingConfidenceTier,
+  ScoutingCoverage,
+  ScoutingDataStatus,
+  ScoutingReportFilters,
+  ScoutingReportRequestFilters,
+  ScoutingReportResponse,
+  ScoutingSampleCounts,
+  ScoutingSide,
+  ScoutingTeamOption,
+  ScoutingTeamsResponse,
+} from "./api-types";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
 
 export type Series = {
@@ -56,6 +82,22 @@ export type CompletedGame = {
 };
 
 export type SeriesScore = Record<TeamId, number>;
+
+export type ScoutingSummaryNormalizeRequest = {
+  series_id: number;
+  branch: "main";
+  completed_game: CompletedGame;
+  score: SeriesScore;
+  confidence: ScoutingConfidence;
+};
+
+export type ScoutingGameSummary = {
+  series_id: number;
+  game_number: number;
+  completed_game: CompletedGame;
+  score: SeriesScore;
+  confidence: ScoutingConfidence;
+};
 
 export type DraftRejection = {
   code: string;
@@ -259,6 +301,19 @@ export const api = {
       body: JSON.stringify(unsavedElements ? { elements: unsavedElements } : {}),
     }),
   getPlannerHandoff: (seriesId: number) => request<PlannerHandoff>(`/series/${seriesId}/planner-handoff`),
+  getScoutingTeams: () => request<ScoutingTeamsResponse>("/scouting/teams"),
+  getScoutingReport: (teamId: string, filters: ScoutingReportRequestFilters = {}) => {
+    const params = new URLSearchParams({ team_id: teamId });
+    if (filters.side) params.set("side", filters.side);
+    if (filters.game_number !== undefined) params.set("game_number", String(filters.game_number));
+    if (filters.score_before) params.set("score_before", filters.score_before);
+    return request<ScoutingReportResponse>(`/scouting/report?${params.toString()}`);
+  },
+  normalizeScoutingSummary: (body: ScoutingSummaryNormalizeRequest) =>
+    request<ScoutingGameSummary>("/scouting/summaries/normalize", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   getChampions: () => request<ChampionCatalogResponse>("/champions"),
   validatePlannerAction: (body: ActionValidationRequest) =>
     request<ActionValidationResult>("/planner/validate-action", {

@@ -5,6 +5,8 @@ import Link from "next/link";
 
 import ChampionPicker from "./components/ChampionPicker";
 import ChampionPoolsPanel from "./components/ChampionPoolsPanel";
+import { getScoutingSummaryConfidence } from "@/features/scouting/summary-confidence";
+import { upsertScoutingSummary } from "@/features/scouting/summary-store";
 import {
   createEmptyDraft,
   createEmptyScenarioSnapshots,
@@ -450,12 +452,57 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
       } else {
         commitDraft(baseDraft);
       }
-      setFeedback({
-        kind: "success",
-        message: result.series_finished
-          ? `${getTeamName(series, winner)} wins the series. Fearless locks were derived from completed games.`
-          : `Game ${result.completed_game.game_number} recorded. Game ${result.next_game_number} is ready.`,
+      const completionMessage = result.series_finished
+        ? `${getTeamName(series, winner)} wins the series. Fearless locks were derived from completed games.`
+        : `Game ${result.completed_game.game_number} recorded. Game ${result.next_game_number} is ready.`;
+      const confidence = await getScoutingSummaryConfidence({
+        team_a: series.blue_team,
+        team_b: series.red_team,
+      }, {
+        getTeams: api.getScoutingTeams,
+        getReport: (teamId) => api.getScoutingReport(teamId),
       });
+      const completionSummary = {
+        series_id: series.id,
+        game_number: result.completed_game.game_number,
+        completed_game: result.completed_game,
+        score: result.score,
+        confidence,
+      };
+      let normalizedSummary = completionSummary;
+      let normalizationFallback = false;
+      try {
+        normalizedSummary = await api.normalizeScoutingSummary({
+          ...completionSummary,
+          branch: "main",
+        });
+      } catch {
+        normalizationFallback = true;
+      }
+
+      try {
+        upsertScoutingSummary(normalizedSummary, {
+          team_a: series.blue_team,
+          team_b: series.red_team,
+        });
+      } catch (error) {
+        if (requestId === completionRequestId.current) {
+          setFeedback({
+            kind: "error",
+            message: `Game ${result.completed_game.game_number} was recorded, but its Scout Report summary could not be saved in this browser: ${error instanceof Error ? error.message : "browser storage is unavailable"}`,
+          });
+        }
+        return;
+      }
+
+      if (requestId === completionRequestId.current) {
+        setFeedback({
+          kind: normalizationFallback ? "error" : "success",
+          message: normalizationFallback
+            ? `${completionMessage} Its summary was saved from the validated Planner completion because the normalizer was unavailable.`
+            : `${completionMessage} A Scout Report summary is ready.`,
+        });
+      }
     } catch (error) {
       if (requestId === completionRequestId.current) {
         setFeedback({
