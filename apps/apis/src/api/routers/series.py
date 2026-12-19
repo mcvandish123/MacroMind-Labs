@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Response, status
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
+from api.core.config import settings
 from api.schemas.series import (
     MapLayout,
     PlannerHandoff,
@@ -22,10 +23,13 @@ from api.services.series_store import (
     ScenarioLimitError,
     ScenarioNotFoundError,
     SeriesNotFoundError,
-    store,
 )
+from api.services.series_store import store as memory_store
+from api.services.supabase_series_store import SupabaseSeriesStore
 
 router = APIRouter(prefix="/series", tags=["series"])
+# Without a database the app still runs, but series are lost on restart.
+store = SupabaseSeriesStore(settings.database_url) if settings.database_url else memory_store
 
 SERIES_NOT_FOUND = "Series not found"
 SCENARIO_NOT_FOUND = "Scenario not found"

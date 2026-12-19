@@ -74,7 +74,7 @@ uv sync                   # creates .venv and installs everything, including dev
 | `STL_DATA_DIR` | `../../../stl-hackathon-2026-grid-starter` | Path to the match data, relative to `apps/apis` |
 | `FRONTEND_ORIGINS` | `["http://localhost:3000","http://127.0.0.1:3000"]` | Browser origins allowed to call the API (CORS) |
 | `LLM_API_KEY` | *(empty)* | Your own key. Never commit it, and never put it in `.env.example` |
-| `DATABASE_URL` | *(empty)* | Supabase Postgres connection string: Supabase → **Connect** → **Shared pooler** (port 6543). Ask Roj for the database password (sent by DM). Never commit it, and never post it in the group chat |
+| `DATABASE_URL` | *(empty)* | Supabase Postgres connection string: Supabase → **Connect** → **Shared pooler** (port 6543). Ask Roj for the database password (sent by DM). Without it, series are kept in memory and lost on restart. Never commit it, and never post it in the group chat |
 
 Run it:
 
