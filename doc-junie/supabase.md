@@ -16,4 +16,4 @@
 - **Changed:** The first idea (GRID lists players in role order) failed a check over every game: only 115 of 282 players always sat in the same slot. Roles are now inferred per game from the support item, jungle camp kills and early-game positions, which also handles lane swaps. Unclear games keep an empty role instead of a guess.
 - **Result:** Roles found for 99.1% of 17,417 player-games; 98.7% match each player's main role; every Cloud9 player lands on their known role. Loaded 45 teams, 156 champions, 282 players, 745 series, 1,740 games and 34,702 draft actions in 36 s. The public API role cannot read the schema. No GRID data is in the repo.
 - **Time saved:** Not measured
-- **PR:** Pending (feature/supabase-schema)
+- **PR:** [#12](https://github.com/mcvandish123/MacroMind-Labs/pull/12)

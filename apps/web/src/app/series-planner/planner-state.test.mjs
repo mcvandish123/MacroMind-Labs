@@ -5,6 +5,7 @@ import {
   createInitialSnapshot,
   createScenarioSnapshotAtBoundary,
   isCurrentDraftActionResponse,
+  matchGridTeam,
 } from "./planner-state.ts";
 
 function createMainSnapshot() {
@@ -70,4 +71,16 @@ test("draft responses from an older branch or revision are discarded", () => {
   assert.equal(isCurrentDraftActionResponse(8, 8, 14, 14), true);
   assert.equal(isCurrentDraftActionResponse(7, 8, 14, 14), false);
   assert.equal(isCurrentDraftActionResponse(8, 8, 13, 14), false);
+});
+
+test("typed team names match one GRID team or none", () => {
+  const teams = ["Cloud9 Kia", "Karmine Corp", "Karmine Corp Blue", "Team Liquid", "Team Vitality"].map((name) => ({
+    team_id: name,
+    name,
+  }));
+
+  assert.equal(matchGridTeam(" cloud9 ", teams)?.name, "Cloud9 Kia");
+  assert.equal(matchGridTeam("karmine corp", teams)?.name, "Karmine Corp");
+  assert.equal(matchGridTeam("Team", teams), undefined);
+  assert.equal(matchGridTeam("", teams), undefined);
 });

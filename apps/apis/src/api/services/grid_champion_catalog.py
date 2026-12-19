@@ -118,8 +118,9 @@ class GridChampionCatalogProvider:
         for roster in rosters:
             series_id = roster["series_id"]
             character_id = roster["character_id"]
-            if not series_id or not character_id:
+            if not series_id:
                 raise _InvalidMetadataError
-            if series_id in series_ids:
+            # GRID leaves the champion blank on a few roster rows; those rows name no champion.
+            if series_id in series_ids and character_id:
                 champion_ids.add(character_id)
         return champion_ids

@@ -1,5 +1,6 @@
 import type {
   ScoutingConfidence,
+  ScoutingConfidenceTier,
   ScoutingReportRequestFilters,
   ScoutingReportResponse,
   ScoutingTeamsResponse,
@@ -56,6 +57,19 @@ export type ChampionCatalogResponse = {
   error_code: "missing_metadata" | "invalid_metadata" | null;
   message: string | null;
 };
+
+export type GridTeam = { team_id: string; name: string };
+
+export type PlayerPool = {
+  player_id: string;
+  name: string;
+  role: string | null;
+  games: number;
+  confidence: ScoutingConfidenceTier;
+  champions: { champion_id: string; name: string; games: number; wins: number; last_played: string }[];
+};
+
+export type TeamPools = GridTeam & { lineup_date: string; players: PlayerPool[] };
 
 export type DraftAction = {
   kind: DraftActionKind;
@@ -315,6 +329,8 @@ export const api = {
       body: JSON.stringify(body),
     }),
   getChampions: () => request<ChampionCatalogResponse>("/champions"),
+  getGridTeams: () => request<GridTeam[]>("/teams"),
+  getTeamPools: (teamId: string) => request<TeamPools>(`/teams/${encodeURIComponent(teamId)}/pools`),
   validatePlannerAction: (body: ActionValidationRequest) =>
     request<ActionValidationResult>("/planner/validate-action", {
       method: "POST",
