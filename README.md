@@ -111,6 +111,7 @@ Open http://localhost:3000. The page should show **API status: connected (ok)**.
 |------|-------|---------|
 | Run the backend | `apps/apis` | `uv run fastapi dev src/api/main.py` |
 | Run backend tests | `apps/apis` | `uv run pytest` |
+| Reload GRID data into Supabase (replaces all `grid` tables, ~5 min) | `apps/apis` | `uv run python scripts/load_grid.py` (needs `DATABASE_URL` and the GRID data next to the repo) |
 | Lint and format Python | `apps/apis` | `uv run ruff check .` / `uv run ruff format .` |
 | Add a Python package | `apps/apis` | `uv add <package>` (`uv add --dev <package>` for dev tools) |
 | Run the frontend | `apps/web` | `npm run dev` |
