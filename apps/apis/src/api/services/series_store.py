@@ -1,5 +1,7 @@
 """In-memory storage for Series Setup: series settings and their map scenarios.
 
+Used by tests and when DATABASE_URL is not set; otherwise see supabase_series_store.py.
+
 Nothing is persisted: a server restart clears everything. A lock guards the
 dictionaries because FastAPI runs sync endpoints in a thread pool.
 """

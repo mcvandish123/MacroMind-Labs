@@ -35,3 +35,12 @@
 - **Result:** No console errors, and Series Planner loaded the new series. `npm run build` still fails on other features' empty placeholder pages. Starting the backend needed `uv run python -m fastapi dev` because the `.venv` was created before the folder moved.
 - **Time saved:** Not measured
 - **PR:** Not opened yet
+
+### 2026-12-19 · Alexzander Rojan Payot · Save series and map scenarios in Supabase (issue pending)
+- **Tool:** Claude Code (Claude Opus 5.5)
+- **Asked:** Keep series, map scenarios and coach notes after the API restarts, without changing Benjamin's pages or endpoints.
+- **Produced:** `apps/apis/sql/002_app_schema.sql` (`app.series` and `app.scenarios`, RLS on), `apps/apis/src/api/services/supabase_series_store.py`, `apps/apis/tests/conftest.py`; `routers/series.py` uses Supabase when `DATABASE_URL` is set and the in-memory store otherwise.
+- **Changed:** The tables are in their own `app` schema because the GRID loader empties every `grid` table. Tests always use the in-memory store, because they clear all series and would have wiped the team's saved work.
+- **Result:** Benjamin's Series Setup tests also passed against Supabase in a temporary schema. In the browser, a series with a scenario, notes and a run result was still there after an API restart.
+- **Time saved:** Not measured
+- **PR:** Pending (feature/series-persistence)
