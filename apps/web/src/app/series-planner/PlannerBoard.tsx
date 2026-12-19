@@ -907,7 +907,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                   <h2 className="text-xs font-semibold uppercase tracking-[0.24em] text-amber-100">Data boundaries</h2>
                   <ul className="mt-3 space-y-2 text-xs leading-5 text-slate-400">
                     <li>GRID catalog entries are not guaranteed to cover every playable champion.</li>
-                    <li>Player assignments and complete role pools are not available from the current verified source.</li>
+                    <li>Player pools list champions seen in GRID games for the latest lineup of each team; they are not complete pools.</li>
                     <li>Scouting, evaluations, and saved-plan suggestions are owned by separate integrations and are not generated here.</li>
                   </ul>
                 </section>

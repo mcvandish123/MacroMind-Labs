@@ -21,7 +21,7 @@ def test_grid_catalog_includes_only_champions_in_lol_series(tmp_path: Path) -> N
     _write_csv(tmp_path / "lol" / "series.csv", "series_id\nlol-series\n")
     _write_csv(
         tmp_path / "meta" / "rosters.csv",
-        "series_id,character_id\nlol-series,lol-1\nval-series,val-1\n",
+        "series_id,character_id\nlol-series,lol-1\nlol-series,\nval-series,val-1\n",
     )
 
     response = GridChampionCatalogProvider(tmp_path).get_catalog()

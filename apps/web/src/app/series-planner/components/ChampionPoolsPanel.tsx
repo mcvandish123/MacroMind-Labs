@@ -7,9 +7,12 @@ import type {
   ChampionCatalogResponse,
   CompletedGame,
   DraftState,
+  GridTeam,
   TeamId,
+  TeamPools,
 } from "@/services/api";
-import { DRAFT_ROLES, getChampionAvailability, getRolePick } from "../planner-state";
+import { api } from "@/services/api";
+import { DRAFT_ROLES, getChampionAvailability, getRolePick, matchGridTeam } from "../planner-state";
 
 type ChampionPoolsPanelProps = {
   teamAName: string;
@@ -81,38 +84,106 @@ function ChampionRow({ entry, expanded = false }: { entry: ChampionEntry; expand
   );
 }
 
+const POOL_PREVIEW_SIZE = 5;
+
 function TeamRolePool({
   teamId,
   teamName,
   draft,
+  completedGames,
+  fearless,
   championNames,
+  gridTeams,
+  gridTeamsError,
 }: {
   teamId: TeamId;
   teamName: string;
   draft: DraftState;
+  completedGames: CompletedGame[];
+  fearless: boolean;
   championNames: Map<string, string>;
+  gridTeams: GridTeam[] | null;
+  gridTeamsError: boolean;
 }) {
+  const [chosenTeamId, setChosenTeamId] = useState<string | null>(null);
+  const [result, setResult] = useState<{ gridTeamId: string; pools: TeamPools | null } | null>(null);
+  const gridTeamId = chosenTeamId ?? matchGridTeam(teamName, gridTeams ?? [])?.team_id ?? "";
+
+  useEffect(() => {
+    if (!gridTeamId) return;
+    let active = true;
+    api
+      .getTeamPools(gridTeamId)
+      .then((pools) => active && setResult({ gridTeamId, pools }))
+      .catch(() => active && setResult({ gridTeamId, pools: null }));
+    return () => {
+      active = false;
+    };
+  }, [gridTeamId]);
+
+  const current = result?.gridTeamId === gridTeamId ? result : null;
+  const pools = current?.pools ?? null;
+  const message = gridTeamsError
+    ? "Player pools could not be loaded. Check that the API and database are running."
+    : !gridTeams
+      ? "Loading GRID teams…"
+      : !gridTeamId
+        ? "No GRID team matches this name. Choose one to see its player pools."
+        : !current
+          ? "Loading player pools…"
+          : !pools
+            ? "This team's player pools could not be loaded."
+            : `Lineup from ${pools.lineup_date}. Champions seen in GRID games, not a complete pool.`;
+
   return (
     <section className="rounded-lg border border-slate-800 bg-[#071120] p-2.5">
       <h3 className="truncate text-xs font-semibold text-amber-100" title={teamName}>{teamName}</h3>
-      <p className="mt-1 text-[9px] uppercase tracking-wider text-amber-200/80">Player pools unavailable</p>
+      {gridTeams && (
+        <select
+          aria-label={`GRID team for ${teamName}`}
+          className="mt-1.5 w-full rounded border border-slate-700 bg-[#050d19] px-1.5 py-1 text-[10px] text-slate-200 focus-visible:outline-2 focus-visible:outline-teal-300"
+          onChange={(event) => setChosenTeamId(event.target.value)}
+          value={gridTeamId}
+        >
+          <option value="">Choose GRID team</option>
+          {gridTeams.map((team) => <option key={team.team_id} value={team.team_id}>{team.name}</option>)}
+        </select>
+      )}
       <ul className="mt-2 space-y-1.5">
         {DRAFT_ROLES.map((role) => {
           const pick = getRolePick(draft, teamId, role);
           const championName = pick ? championNames.get(pick.champion_id) ?? `ID ${pick.champion_id}` : null;
+          const player = pools?.players.find((candidate) => candidate.role === role);
+          const remaining = player?.champions.filter(
+            ({ champion_id }) => getChampionAvailability(champion_id, draft, completedGames, fearless) === "available",
+          );
+          const smallSample = player?.confidence === "insufficient_data" || player?.confidence === "low";
           return (
-            <li className="flex items-center justify-between gap-2 border-t border-slate-800/80 pt-1.5 text-[10px]" key={role}>
-              <span className="shrink-0 text-slate-300">{role}</span>
-              <span className="min-w-0 truncate text-right text-slate-400" title={championName ?? undefined}>
-                {championName ? `Current pick: ${championName}` : "No pick assigned"}
-              </span>
+            <li className="border-t border-slate-800/80 pt-1.5 text-[10px]" key={role}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate text-slate-300">
+                  {role}
+                  {player && <span className="font-semibold text-slate-100"> · {player.name}</span>}
+                </span>
+                {player && remaining && (
+                  <span className="shrink-0 text-teal-200" title={`${player.games} GRID games`}>
+                    {remaining.length}/{player.champions.length} left
+                  </span>
+                )}
+              </div>
+              {championName && <p className="truncate text-amber-100" title={championName}>Current pick: {championName}</p>}
+              {remaining && (
+                <p className="mt-0.5 leading-4 text-slate-400">
+                  {remaining.slice(0, POOL_PREVIEW_SIZE).map(({ name, games }) => `${name} ${games}`).join(" · ") || "No observed champions left"}
+                  {remaining.length > POOL_PREVIEW_SIZE && ` · +${remaining.length - POOL_PREVIEW_SIZE} more`}
+                </p>
+              )}
+              {player && smallSample && <p className="text-amber-200/80">Small sample: {player.games} games</p>}
             </li>
           );
         })}
       </ul>
-      <p className="mt-2 text-[9px] leading-4 text-slate-500">
-        No verified player-to-role pool assignments are available. Historical picks are not a complete pool.
-      </p>
+      <p className="mt-2 text-[9px] leading-4 text-slate-500" role="status">{message}</p>
     </section>
   );
 }
@@ -131,6 +202,8 @@ export default function ChampionPoolsPanel({
 }: ChampionPoolsPanelProps) {
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState(false);
+  const [gridTeams, setGridTeams] = useState<GridTeam[] | null>(null);
+  const [gridTeamsError, setGridTeamsError] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -164,6 +237,10 @@ export default function ChampionPoolsPanel({
   }, [entries]);
 
   useEffect(() => {
+    api.getGridTeams().then(setGridTeams).catch(() => setGridTeamsError(true));
+  }, []);
+
+  useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (expanded && !dialog.open) {
@@ -177,13 +254,24 @@ export default function ChampionPoolsPanel({
   return (
     <section aria-labelledby="remaining-pools-title" className="min-w-0 rounded-xl border border-amber-300/35 bg-[#071321] p-3 shadow-lg shadow-black/20">
       <header className="mb-3 border-b border-slate-800 pb-3">
-        <p className="text-[9px] font-semibold uppercase tracking-[0.28em] text-teal-300">Verified assignments only</p>
+        <p className="text-[9px] font-semibold uppercase tracking-[0.28em] text-teal-300">Observed in GRID games</p>
         <h2 className="mt-1 text-sm font-bold uppercase tracking-wider text-amber-100" id="remaining-pools-title">Remaining pools</h2>
       </header>
 
       <div className="space-y-2">
-        <TeamRolePool teamId="team_a" teamName={teamAName} draft={draft} championNames={championNames} />
-        <TeamRolePool teamId="team_b" teamName={teamBName} draft={draft} championNames={championNames} />
+        {([["team_a", teamAName], ["team_b", teamBName]] as const).map(([teamId, teamName]) => (
+          <TeamRolePool
+            championNames={championNames}
+            completedGames={completedGames}
+            draft={draft}
+            fearless={fearless}
+            gridTeams={gridTeams}
+            gridTeamsError={gridTeamsError}
+            key={`${teamId}-${teamName}`}
+            teamId={teamId}
+            teamName={teamName}
+          />
+        ))}
       </div>
 
       <section aria-labelledby="observed-catalog-title" className="mt-3 rounded-lg border border-teal-300/25 bg-[#091629] p-2.5">
@@ -269,7 +357,7 @@ export default function ChampionPoolsPanel({
               value={query}
             />
             <p className="mt-2 text-xs text-slate-400" role="status">
-              Statuses recalculate from this draft and completed-game Fearless locks. Unknown roles and team pools remain unassigned.
+              Statuses recalculate from this draft and completed-game Fearless locks.
             </p>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 sm:px-5">

@@ -69,3 +69,13 @@
 - **Result:** `uv run pytest` passed 21 tests and `uv run ruff check .` passed. The post-merge `npm run build` failed on the empty pages; the shared lint output did not confirm a final result.
 - **Time saved:** Pending confirmation.
 - **PR:** Association with a post-merge PR pending confirmation; the verified foundation PR [#5](https://github.com/mcvandish123/MacroMind-Labs/pull/5) references the earlier foundation commit.
+
+### 2026-12-19 · Alexzander Rojan Payot · Player pools in the Series Planner (issue pending)
+
+- **Tool:** Claude Code (Claude Opus 5.5)
+- **Asked:** Fill the planner's empty "Remaining pools" panel with real players and champions from Supabase.
+- **Produced:** `GET /teams` and `GET /teams/{team_id}/pools` (`routers/teams.py`, `services/player_pools.py`, `schemas/pools.py`, `tests/test_player_pools.py`), and real pools in Brandon's `ChampionPoolsPanel.tsx`.
+- **Changed:** Uses the lineup from each team's latest GRID game instead of everyone who ever played for it. Also fixed the champion catalog, which rejected the whole GRID file because a few roster rows have no champion.
+- **Result:** All 44 teams return one player per role. In a full Fearless game played in the browser, picked champions stayed locked for both teams in Game 2 and banned ones came back.
+- **Time saved:** Not measured
+- **PR:** Pending (feature/player-role-pools)
