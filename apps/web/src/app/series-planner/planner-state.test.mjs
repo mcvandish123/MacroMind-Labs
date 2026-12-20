@@ -107,7 +107,25 @@ test("pool warnings count comfort champions against the games still to play", ()
   assert.equal(warn(player(8), draft(1, [pick("c0")])).comfortLeft, 7);
   assert.equal(warn(player(8), draft(1, [{ ...pick("c0"), kind: "ban" }])), null);
   const completed = [{ game_number: 1, winner: "team_a", actions: [pick("c0"), pick("c1")], team_sides: null }];
+  const allComfortLocked = [{ ...completed[0], actions: [...completed[0].actions, pick("c2")] }];
   assert.deepEqual(warn(player(5), draft(2), { completed }), { level: "short", comfortLeft: 3, gamesToCover: 4 });
+
+  assert.deepEqual(
+    warn(player(3), draft(2, [{ ...pick("c0"), kind: "ban" }, pick("c1")]), { completed: allComfortLocked }),
+    { level: "short", comfortLeft: 0, gamesToCover: 1 },
+  );
+  assert.deepEqual(
+    warn(player(4), draft(5, [{ ...pick("c0"), kind: "ban" }])),
+    { level: "low", comfortLeft: 3, gamesToCover: 1 },
+  );
+  assert.deepEqual(
+    warn(player(7), draft(1, [{ ...pick("c0"), kind: "ban" }])),
+    { level: "low", comfortLeft: 7, gamesToCover: 5 },
+  );
+  assert.deepEqual(
+    warn(player(2), draft(1, [{ ...pick("c0"), kind: "ban" }, pick("c1")]), { hasPick: true }),
+    { level: "short", comfortLeft: 1, gamesToCover: 4 },
+  );
 
   // Once the player has picked, this game no longer needs covering.
   assert.equal(warn(player(5), draft(2, [pick("c2")]), { completed, hasPick: true }).gamesToCover, 3);
