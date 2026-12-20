@@ -88,4 +88,24 @@
 - **Changed:** Removed Brandon's file-based `grid_champion_catalog.py`. The player pools now use the same shared database helper.
 - **Result:** With no GRID folder, `GET /champions` returned 156 champions, and bans and picks worked in the browser. With the database unreachable, it reports the catalog as unavailable. 90 backend tests passed.
 - **Time saved:** Not measured
-- **PR:** Pending (feature/champion-catalog-supabase)
+- **PR:** [#15](https://github.com/mcvandish123/MacroMind-Labs/pull/15)
+
+### 2026-12-20 · Alexzander Rojan Payot · Fearless pool warnings (issue pending)
+
+- **Tool:** Claude Agent in PyCharm (Claude Opus 5.5)
+- **Asked:** Warn the coach when a player may run out of comfort champions before a Fearless series ends.
+- **Produced:** `getPoolWarning` in `planner-state.ts`, the warning text in `ChampionPoolsPanel.tsx`, and a test in `planner-state.test.mjs`.
+- **Changed:** Set "comfort" at 3 or more GRID games after checking all 220 current lineup players (median 10 comfort champions). Bans are ignored because they only last one game.
+- **Result:** In a best of 5 in the browser, Tactical went from "Running low" to "Not enough" when T1 picked Kalista, and a ban changed nothing. No warnings with Fearless off. Later games are covered by the unit test only.
+- **Time saved:** Not measured
+- **PR:** [#17](https://github.com/mcvandish123/MacroMind-Labs/pull/17)
+
+### 2026-12-20 · Alexzander Rojan Payot · Fix pool warnings when comfort champions are banned (issue pending)
+
+- **Tool:** Junie in PyCharm. Claude Code found the bug in a code review, wrote the Junie prompt and checked the result.
+- **Asked:** Show a warning when all of a player's comfort champions are banned in the current game, and count bans in the last game.
+- **Produced:** The fix to `getPoolWarning` in `planner-state.ts` and four new checks in `planner-state.test.mjs`.
+- **Changed:** Nothing in Junie's code was edited by hand.
+- **Result:** 5 planner tests and eslint pass. In Game 5 with all four comfort champions banned, the rule now returns "short" instead of no warning. Not rechecked in the browser.
+- **Time saved:** Not measured
+- **PR:** [#17](https://github.com/mcvandish123/MacroMind-Labs/pull/17)

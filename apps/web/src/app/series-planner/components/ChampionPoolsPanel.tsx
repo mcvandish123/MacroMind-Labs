@@ -12,7 +12,7 @@ import type {
   TeamPools,
 } from "@/services/api";
 import { api } from "@/services/api";
-import { DRAFT_ROLES, getChampionAvailability, getRolePick, matchGridTeam } from "../planner-state";
+import { DRAFT_ROLES, getChampionAvailability, getPoolWarning, getRolePick, matchGridTeam } from "../planner-state";
 
 type ChampionPoolsPanelProps = {
   teamAName: string;
@@ -21,6 +21,7 @@ type ChampionPoolsPanelProps = {
   draft: DraftState;
   completedGames: CompletedGame[];
   fearless: boolean;
+  bestOf: number;
   catalogLoading: boolean;
   catalogError: string | null;
   catalogStatus: ChampionCatalogResponse["status"] | null;
@@ -92,6 +93,7 @@ function TeamRolePool({
   draft,
   completedGames,
   fearless,
+  bestOf,
   championNames,
   gridTeams,
   gridTeamsError,
@@ -101,6 +103,7 @@ function TeamRolePool({
   draft: DraftState;
   completedGames: CompletedGame[];
   fearless: boolean;
+  bestOf: number;
   championNames: Map<string, string>;
   gridTeams: GridTeam[] | null;
   gridTeamsError: boolean;
@@ -157,6 +160,7 @@ function TeamRolePool({
           const remaining = player?.champions.filter(
             ({ champion_id }) => getChampionAvailability(champion_id, draft, completedGames, fearless) === "available",
           );
+          const warning = player && getPoolWarning(player, Boolean(pick), draft, completedGames, fearless, bestOf);
           const smallSample = player?.confidence === "insufficient_data" || player?.confidence === "low";
           return (
             <li className="border-t border-slate-800/80 pt-1.5 text-[10px]" key={role}>
@@ -178,6 +182,16 @@ function TeamRolePool({
                   {remaining.length > POOL_PREVIEW_SIZE && ` · +${remaining.length - POOL_PREVIEW_SIZE} more`}
                 </p>
               )}
+              {warning && (
+                <p
+                  className={`mt-0.5 font-semibold ${warning.level === "short" ? "text-rose-300" : "text-amber-200"}`}
+                  title="Comfort champions: 3 or more GRID games, not yet picked in this series"
+                >
+                  {warning.level === "short" ? "Not enough" : "Running low"}: {warning.comfortLeft} comfort{" "}
+                  {warning.comfortLeft === 1 ? "champion" : "champions"} left for {warning.gamesToCover}{" "}
+                  {warning.gamesToCover === 1 ? "game" : "games"}
+                </p>
+              )}
               {player && smallSample && <p className="text-amber-200/80">Small sample: {player.games} games</p>}
             </li>
           );
@@ -195,6 +209,7 @@ export default function ChampionPoolsPanel({
   draft,
   completedGames,
   fearless,
+  bestOf,
   catalogLoading,
   catalogError,
   catalogStatus,
@@ -261,6 +276,7 @@ export default function ChampionPoolsPanel({
       <div className="space-y-2">
         {([["team_a", teamAName], ["team_b", teamBName]] as const).map(([teamId, teamName]) => (
           <TeamRolePool
+            bestOf={bestOf}
             championNames={championNames}
             completedGames={completedGames}
             draft={draft}

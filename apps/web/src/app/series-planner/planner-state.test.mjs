@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   createInitialSnapshot,
   createScenarioSnapshotAtBoundary,
+  getPoolWarning,
   isCurrentDraftActionResponse,
   matchGridTeam,
 } from "./planner-state.ts";
@@ -83,4 +84,54 @@ test("typed team names match one GRID team or none", () => {
   assert.equal(matchGridTeam("karmine corp", teams)?.name, "Karmine Corp");
   assert.equal(matchGridTeam("Team", teams), undefined);
   assert.equal(matchGridTeam("", teams), undefined);
+});
+
+test("pool warnings count comfort champions against the games still to play", () => {
+  const player = (comfort, confidence = "high") => ({
+    confidence,
+    champions: [
+      ...Array.from({ length: comfort }, (_, index) => ({ champion_id: `c${index}`, games: 3 })),
+      { champion_id: "rare", games: 2 },
+    ],
+  });
+  const draft = (game_number, actions = []) => ({ game_number, branch: "main", actions, team_sides: null });
+  const pick = (champion_id) => ({ kind: "pick", team_id: "team_b", champion_id, role: "Top" });
+  const warn = (pool, state, { hasPick = false, completed = [], fearless = true } = {}) =>
+    getPoolWarning(pool, hasPick, state, completed, fearless, 5);
+
+  assert.equal(warn(player(8), draft(1)), null);
+  assert.deepEqual(warn(player(7), draft(1)), { level: "low", comfortLeft: 7, gamesToCover: 5 });
+  assert.deepEqual(warn(player(4), draft(1)), { level: "short", comfortLeft: 4, gamesToCover: 5 });
+
+  // A pick by either team is gone for the series; a ban comes back next game.
+  assert.equal(warn(player(8), draft(1, [pick("c0")])).comfortLeft, 7);
+  assert.equal(warn(player(8), draft(1, [{ ...pick("c0"), kind: "ban" }])), null);
+  const completed = [{ game_number: 1, winner: "team_a", actions: [pick("c0"), pick("c1")], team_sides: null }];
+  const allComfortLocked = [{ ...completed[0], actions: [...completed[0].actions, pick("c2")] }];
+  assert.deepEqual(warn(player(5), draft(2), { completed }), { level: "short", comfortLeft: 3, gamesToCover: 4 });
+
+  assert.deepEqual(
+    warn(player(3), draft(2, [{ ...pick("c0"), kind: "ban" }, pick("c1")]), { completed: allComfortLocked }),
+    { level: "short", comfortLeft: 0, gamesToCover: 1 },
+  );
+  assert.deepEqual(
+    warn(player(4), draft(5, [{ ...pick("c0"), kind: "ban" }])),
+    { level: "low", comfortLeft: 3, gamesToCover: 1 },
+  );
+  assert.deepEqual(
+    warn(player(7), draft(1, [{ ...pick("c0"), kind: "ban" }])),
+    { level: "low", comfortLeft: 7, gamesToCover: 5 },
+  );
+  assert.deepEqual(
+    warn(player(2), draft(1, [{ ...pick("c0"), kind: "ban" }, pick("c1")]), { hasPick: true }),
+    { level: "short", comfortLeft: 1, gamesToCover: 4 },
+  );
+
+  // Once the player has picked, this game no longer needs covering.
+  assert.equal(warn(player(5), draft(2, [pick("c2")]), { completed, hasPick: true }).gamesToCover, 3);
+  assert.equal(warn(player(0), draft(5), { hasPick: true }), null);
+
+  assert.equal(warn(player(0), draft(1), { fearless: false }), null);
+  assert.equal(warn(player(0, "low"), draft(1)), null);
+  assert.equal(warn(player(0), draft(1), { completed }), null);
 });
