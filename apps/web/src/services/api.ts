@@ -54,7 +54,7 @@ export type ChampionCatalogItem = {
 export type ChampionCatalogResponse = {
   status: "available" | "empty" | "unavailable";
   champions: ChampionCatalogItem[];
-  error_code: "missing_metadata" | "invalid_metadata" | null;
+  error_code: "missing_metadata" | null;
   message: string | null;
 };
 

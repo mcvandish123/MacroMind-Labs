@@ -43,4 +43,4 @@
 - **Changed:** The tables are in their own `app` schema because the GRID loader empties every `grid` table. Tests always use the in-memory store, because they clear all series and would have wiped the team's saved work.
 - **Result:** Benjamin's Series Setup tests also passed against Supabase in a temporary schema. In the browser, a series with a scenario, notes and a run result was still there after an API restart.
 - **Time saved:** Not measured
-- **PR:** Pending (feature/series-persistence)
+- **PR:** [#14](https://github.com/mcvandish123/MacroMind-Labs/pull/14)
