@@ -15,7 +15,7 @@ class ChampionCatalogItem(BaseModel):
 class ChampionCatalogResponse(BaseModel):
     status: Literal["available", "empty", "unavailable"]
     champions: list[ChampionCatalogItem] = Field(default_factory=list)
-    error_code: Literal["missing_metadata", "invalid_metadata"] | None = None
+    error_code: Literal["missing_metadata"] | None = None
     message: str | None = None
 
 

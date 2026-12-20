@@ -1,9 +1,7 @@
 from typing import Any
 
-import psycopg
-from psycopg.rows import dict_row
-
 from api.schemas.pools import ChampionRecord, GridTeam, PlayerPool, TeamPools
+from api.services.grid_database import GridDatabase
 from api.services.scouting_stats import ScoutingStatsService
 
 ROLES = ("Top", "Jungle", "Mid", "Bot", "Support")
@@ -41,39 +39,13 @@ order by games desc, last_played desc, c.name
 """
 
 
-class PoolsUnavailableError(Exception):
-    pass
-
-
-class PlayerPoolsProvider:
-    def __init__(self, database_url: str | None):
-        self.database_url = database_url
-
+class PlayerPoolsProvider(GridDatabase):
     def get_teams(self) -> list[GridTeam]:
         return [GridTeam(**row) for row in self._query(TEAMS_SQL)]
 
     def get_pools(self, team_id: str) -> TeamPools | None:
         rows = self._query(POOLS_SQL, {"team_id": team_id})
         return build_team_pools(team_id, rows) if rows else None
-
-    def _query(
-        self, sql: str, params: dict[str, str] | None = None
-    ) -> list[dict[str, Any]]:
-        if not self.database_url:
-            raise PoolsUnavailableError("DATABASE_URL is not set.")
-        try:
-            # prepare_threshold=None: the transaction pooler does not keep prepared statements.
-            with psycopg.connect(
-                self.database_url,
-                prepare_threshold=None,
-                connect_timeout=10,
-                row_factory=dict_row,
-            ) as conn:
-                return conn.execute(sql, params).fetchall()
-        except psycopg.Error as error:
-            raise PoolsUnavailableError(
-                "The GRID database could not be read."
-            ) from error
 
 
 def build_team_pools(team_id: str, rows: list[dict[str, Any]]) -> TeamPools:

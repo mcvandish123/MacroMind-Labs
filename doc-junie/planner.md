@@ -78,4 +78,14 @@
 - **Changed:** Uses the lineup from each team's latest GRID game instead of everyone who ever played for it. Also fixed the champion catalog, which rejected the whole GRID file because a few roster rows have no champion.
 - **Result:** All 44 teams return one player per role. In a full Fearless game played in the browser, picked champions stayed locked for both teams in Game 2 and banned ones came back.
 - **Time saved:** Not measured
-- **PR:** Pending (feature/player-role-pools)
+- **PR:** [#13](https://github.com/mcvandish123/MacroMind-Labs/pull/13)
+
+### 2026-12-20 · Alexzander Rojan Payot · Champion picker from Supabase (issue pending)
+
+- **Tool:** Claude Agent in PyCharm (Claude Opus 5.5)
+- **Asked:** Make the planner's champion picker work without the GRID files, which will not exist on Vercel.
+- **Produced:** `SupabaseChampionCatalogProvider` in `services/champion_catalog.py`, a shared `services/grid_database.py`, and new tests in `tests/test_champion_catalog.py`.
+- **Changed:** Removed Brandon's file-based `grid_champion_catalog.py`. The player pools now use the same shared database helper.
+- **Result:** With no GRID folder, `GET /champions` returned 156 champions, and bans and picks worked in the browser. With the database unreachable, it reports the catalog as unavailable. 90 backend tests passed.
+- **Time saved:** Not measured
+- **PR:** Pending (feature/champion-catalog-supabase)

@@ -5,7 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from api.core.config import settings
 from api.schemas.pools import GridTeam, TeamPools
-from api.services.player_pools import PlayerPoolsProvider, PoolsUnavailableError
+from api.services.grid_database import GridDatabaseError
+from api.services.player_pools import PlayerPoolsProvider
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/teams", tags=["teams"])
@@ -23,7 +24,7 @@ def get_teams(provider: Provider) -> list[GridTeam]:
     """List GRID League of Legends teams with at least one valid game."""
     try:
         return provider.get_teams()
-    except PoolsUnavailableError as error:
+    except GridDatabaseError as error:
         raise _unavailable(error) from error
 
 
@@ -32,13 +33,13 @@ def get_team_pools(team_id: str, provider: Provider) -> TeamPools:
     """Return each current player's champions observed in GRID games."""
     try:
         pools = provider.get_pools(team_id)
-    except PoolsUnavailableError as error:
+    except GridDatabaseError as error:
         raise _unavailable(error) from error
     if pools is None:
         raise HTTPException(status_code=404, detail="No GRID games found for this team")
     return pools
 
 
-def _unavailable(error: PoolsUnavailableError) -> HTTPException:
+def _unavailable(error: GridDatabaseError) -> HTTPException:
     logger.warning("Player pools unavailable: %s", error, exc_info=error.__cause__)
     return HTTPException(status_code=503, detail=str(error))
