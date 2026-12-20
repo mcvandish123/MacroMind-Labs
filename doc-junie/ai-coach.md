@@ -8,4 +8,4 @@
 - **Changed:** Junie couldn't run the tests because it used the system Python instead of the project's environment; ran them by hand with `uv run pytest`.
 - **Result:** 5 passed; full suite passes. 
 - **Time saved:** ~
-- **PR:** pending
+- **PR:** [#16](...)
