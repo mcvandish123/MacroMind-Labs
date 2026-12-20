@@ -4,6 +4,7 @@ import type {
   DraftBranch,
   DraftState,
   GridTeam,
+  PlayerPool,
   Series,
   SeriesScore,
   TeamId,
@@ -116,6 +117,34 @@ export function matchGridTeam(name: string, teams: GridTeam[]): GridTeam | undef
   if (exact) return exact;
   const partial = teams.filter((team) => team.name.toLocaleLowerCase().startsWith(wanted));
   return partial.length === 1 ? partial[0] : undefined;
+}
+
+const COMFORT_GAMES = 3;
+
+/** Warn when a player may run out of comfort champions before a Fearless series ends. */
+export function getPoolWarning(
+  player: PlayerPool,
+  hasPick: boolean,
+  draft: DraftState,
+  completedGames: CompletedGame[],
+  fearless: boolean,
+  bestOf: number,
+): { level: "low" | "short"; comfortLeft: number; gamesToCover: number } | null {
+  const tooFewGames = player.confidence === "insufficient_data" || player.confidence === "low";
+  const gameRecorded = completedGames.some((game) => game.game_number === draft.game_number);
+  if (!fearless || tooFewGames || gameRecorded) return null;
+
+  const gamesToCover = bestOf - draft.game_number + (hasPick ? 0 : 1);
+  if (gamesToCover <= 0) return null;
+
+  // Picks lock a champion for the rest of the series. Bans only last one game, so they are ignored.
+  const picks = { ...draft, actions: draft.actions.filter((action) => action.kind === "pick") };
+  const comfortLeft = player.champions.filter(
+    ({ champion_id, games }) =>
+      games >= COMFORT_GAMES && getChampionAvailability(champion_id, picks, completedGames, fearless) === "available",
+  ).length;
+  if (comfortLeft > gamesToCover + 2) return null;
+  return { level: comfortLeft < gamesToCover ? "short" : "low", comfortLeft, gamesToCover };
 }
 
 export function getTeamBans(draft: DraftState, teamId: TeamId): DraftAction[] {

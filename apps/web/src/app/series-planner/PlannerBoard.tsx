@@ -724,6 +724,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
 
             <div className="grid gap-5 xl:grid-cols-[minmax(250px,280px)_minmax(0,1fr)_300px]">
               <ChampionPoolsPanel
+                bestOf={series.best_of}
                 catalogError={catalog.error}
                 catalogLoading={catalog.loading}
                 catalogMessage={catalog.response?.message ?? null}
