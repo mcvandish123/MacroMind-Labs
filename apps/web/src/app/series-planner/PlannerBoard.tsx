@@ -122,7 +122,7 @@ function TeamDraftPanel({
     <section aria-label={`${teamName} draft`} className="min-w-0">
       <header className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="truncate font-[family-name:var(--font-cinzel),Georgia,serif] text-base font-bold uppercase tracking-[0.14em] text-teal-300" title={teamName}>
+          <h3 className="truncate font-display text-base font-bold uppercase tracking-[0.14em] text-teal-300" title={teamName}>
             {teamName}
           </h3>
           <p className="text-[10px] uppercase tracking-wider text-slate-500">
@@ -572,7 +572,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-[0.35em] text-teal-300">Draft workspace</p>
-            <h1 className="mt-1 text-2xl font-bold uppercase tracking-[0.12em] text-amber-100 sm:text-3xl">
+            <h1 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.12em] text-amber-100 sm:text-3xl">
               Series Planner
             </h1>
           </div>
@@ -584,7 +584,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
         {!series ? (
           <section className="mx-auto max-w-2xl rounded-xl border border-amber-300/40 bg-[#091629] p-5 shadow-xl shadow-black/20 sm:p-7">
             <p className="text-[10px] font-semibold uppercase tracking-[0.3em] text-teal-300">Existing setup required</p>
-            <h2 className="mt-2 text-xl font-semibold text-amber-100">Load a configured series</h2>
+            <h2 className="mt-2 font-display text-xl font-bold text-amber-100">Load a configured series</h2>
             <p className="mt-2 text-sm leading-6 text-slate-400">
               Series Setup owns team names, format, and Fearless settings. Enter an existing series ID here; this page does not create or duplicate setup.
             </p>
@@ -766,7 +766,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                     <p className="text-[10px] uppercase tracking-[0.3em] text-teal-300">
                       {activeBranch === "main" ? "Main draft" : SCENARIO_LABELS[activeBranch]}
                     </p>
-                    <h2 className="mt-1 font-[family-name:var(--font-cinzel),Georgia,serif] text-lg font-bold uppercase tracking-[0.1em] text-amber-100">
+                    <h2 className="mt-1 font-display text-lg font-bold uppercase tracking-[0.1em] text-amber-100">
                       Game {draft.game_number} Draft Board
                     </h2>
                     <p className="mt-1 text-xs text-slate-500">Select a role slot or team ban, then choose from verified catalog entries.</p>
@@ -904,7 +904,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
 
               <aside className="grid gap-4 md:grid-cols-3 xl:col-span-2">
                 <section className="rounded-xl border border-slate-700 bg-[#091629] p-4">
-                  <h2 className="text-xs font-semibold uppercase tracking-[0.24em] text-amber-100">Series status</h2>
+                  <h2 className="font-display text-xs font-bold uppercase tracking-[0.24em] text-amber-100">Series status</h2>
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     <div className="rounded border border-slate-800 bg-[#050d19] p-3">
                       <p className="text-[10px] uppercase text-slate-500">Completed games</p>
@@ -925,7 +925,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                 </section>
 
                 <section className="rounded-xl border border-slate-700 bg-[#091629] p-4">
-                  <h2 className="text-xs font-semibold uppercase tracking-[0.24em] text-amber-100">Previous games</h2>
+                  <h2 className="font-display text-xs font-bold uppercase tracking-[0.24em] text-amber-100">Previous games</h2>
                   {completedGames.length === 0 ? (
                     <p className="mt-3 text-xs text-slate-500">No completed games in this browser session.</p>
                   ) : (
@@ -942,7 +942,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                 </section>
 
                 <section className="rounded-xl border border-slate-700 bg-[#091629] p-4">
-                  <h2 className="text-xs font-semibold uppercase tracking-[0.24em] text-amber-100">Data boundaries</h2>
+                  <h2 className="font-display text-xs font-bold uppercase tracking-[0.24em] text-amber-100">Data boundaries</h2>
                   <ul className="mt-3 space-y-2 text-xs leading-5 text-slate-400">
                     <li>GRID catalog entries are not guaranteed to cover every playable champion.</li>
                     <li>Player pools list champions seen in GRID games for the latest lineup of each team; they are not complete pools.</li>

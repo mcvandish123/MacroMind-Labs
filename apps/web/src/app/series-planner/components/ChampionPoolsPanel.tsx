@@ -146,7 +146,7 @@ function TeamRolePool({
 
   return (
     <section className="py-1">
-      <h3 className="truncate font-[family-name:var(--font-cinzel),Georgia,serif] text-xs font-bold uppercase tracking-[0.22em] text-teal-300" title={teamName}>{teamName}</h3>
+      <h3 className="truncate font-display text-xs font-bold uppercase tracking-[0.22em] text-teal-300" title={teamName}>{teamName}</h3>
       {gridTeams && (
         <select
           aria-label={`GRID team for ${teamName}`}
@@ -315,7 +315,7 @@ export default function ChampionPoolsPanel({
     <section aria-labelledby="remaining-pools-title" className="min-w-0 rounded-xl border border-amber-300/35 bg-[#071321] p-3 shadow-lg shadow-black/20">
       <header className="mb-3 border-b border-slate-800 pb-3">
         <p className="text-[9px] font-semibold uppercase tracking-[0.28em] text-teal-300">Observed in GRID games</p>
-        <h2 className="mt-1 font-[family-name:var(--font-cinzel),Georgia,serif] text-sm font-bold uppercase tracking-wider text-amber-100" id="remaining-pools-title">Remaining pools</h2>
+        <h2 className="mt-1 font-display text-sm font-bold uppercase tracking-wider text-amber-100" id="remaining-pools-title">Remaining pools</h2>
         <label className="sr-only" htmlFor="pool-champion-search">Search champions</label>
         <input
           autoComplete="off"

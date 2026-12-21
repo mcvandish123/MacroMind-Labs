@@ -423,7 +423,7 @@ export default function ScoutReport() {
           <section aria-labelledby="scout-title" className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="text-[10px] uppercase tracking-[0.34em] text-[#8edfd6]">Historical draft intelligence</p>
-              <h1 className="mt-2 text-3xl font-bold tracking-wide text-[#f4e9cf] sm:text-4xl" id="scout-title">Scout Report</h1>
+              <h1 className="mt-2 font-display text-3xl font-bold uppercase tracking-wide text-amber-100 sm:text-4xl" id="scout-title">Scout Report</h1>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">
                 Compare observed pick and ban patterns from valid GRID game records. Rates describe historical samples, not recommendations or probabilities.
               </p>

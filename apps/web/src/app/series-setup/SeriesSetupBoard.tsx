@@ -276,7 +276,7 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
       <div className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:py-8">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="font-serif text-2xl font-bold uppercase tracking-[0.12em] text-amber-50 sm:text-3xl">Series Setup</h1>
+            <h1 className="font-display text-2xl font-bold uppercase tracking-[0.12em] text-amber-100 sm:text-3xl">Series Setup</h1>
             <p className="mt-1 text-xs text-slate-400">
               Create the series, then sketch map scenarios and run them before draft prep.
             </p>
@@ -310,7 +310,7 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
           <p className="rounded-xl border border-slate-800 bg-[#091629] p-6 text-sm text-slate-400">Loading series…</p>
         ) : !series || editingSettings ? (
           <section className="rounded-xl border border-amber-200/30 bg-[#091629] p-5 sm:p-6">
-            <h2 className="font-serif text-sm font-bold uppercase tracking-[0.18em] text-amber-100">
+            <h2 className="font-display text-sm font-bold uppercase tracking-[0.18em] text-amber-100">
               {series ? "Edit series settings" : "New series"}
             </h2>
             <div className="mt-4">

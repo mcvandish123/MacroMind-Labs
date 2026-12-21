@@ -80,7 +80,7 @@ export function ChampionLoadingArt({ name, className = "" }: { name: string; cla
         )}
       </span>
       <span
-        className="mt-1 truncate font-[family-name:var(--font-cinzel),Georgia,serif] text-[clamp(10px,0.85vw,13px)] font-bold uppercase tracking-[0.1em] text-amber-200 [text-shadow:0_1px_2px_#000,0_0_6px_#000]"
+        className="mt-1 truncate font-display text-[clamp(10px,0.85vw,13px)] font-bold uppercase tracking-[0.1em] text-amber-200 [text-shadow:0_1px_2px_#000,0_0_6px_#000]"
         title={name}
       >
         {name}
@@ -141,7 +141,7 @@ export function PlayerCard({
         />
         <div className="absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-[#050b15]/80 to-transparent" />
         <p
-          className="absolute left-[6%] top-[4%] max-h-[56%] truncate font-[family-name:var(--font-cinzel),Georgia,serif] text-[clamp(11px,1.15vw,18px)] font-bold uppercase leading-none tracking-wide text-white [writing-mode:vertical-rl]"
+          className="absolute left-[6%] top-[4%] max-h-[56%] truncate font-display text-[clamp(11px,1.15vw,18px)] font-bold uppercase leading-none tracking-wide text-white [writing-mode:vertical-rl]"
           title={displayName}
         >
           {displayName}

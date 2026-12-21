@@ -1,9 +1,6 @@
 import { Suspense } from "react";
-import { Cinzel } from "next/font/google";
 
 import PlannerBoard from "./PlannerBoard";
-
-const cinzel = Cinzel({ subsets: ["latin"], weight: ["400", "700"], variable: "--font-cinzel" });
 
 type SeriesPlannerPageProps = {
   searchParams: Promise<{ seriesId?: string | string[] }>;
@@ -15,11 +12,7 @@ async function SeriesPlannerContent({ searchParams }: SeriesPlannerPageProps) {
   const parsedSeriesId = rawSeriesId ? Number(rawSeriesId) : Number.NaN;
   const initialSeriesId = Number.isSafeInteger(parsedSeriesId) && parsedSeriesId > 0 ? parsedSeriesId : null;
 
-  return (
-    <div className={cinzel.variable}>
-      <PlannerBoard initialSeriesId={initialSeriesId} />
-    </div>
-  );
+  return <PlannerBoard initialSeriesId={initialSeriesId} />;
 }
 
 export default function SeriesPlannerPage({ searchParams }: SeriesPlannerPageProps) {
