@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 
+import NavBar from "@/components/NavBar";
+
 import {
   api,
   type MapElement,
@@ -269,30 +271,7 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
 
   return (
     <main className="min-h-screen bg-[radial-gradient(ellipse_at_top,_#0f2040_0%,_#050d19_60%)] text-slate-200">
-      <header className="border-b border-slate-800 bg-[#071022]/90">
-        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div aria-hidden="true" className="flex h-9 w-9 items-center justify-center border border-amber-300/70 text-sm font-black text-amber-300">
-              M
-            </div>
-            <p className="text-xs font-bold tracking-[0.35em] text-amber-300">MACROMIND</p>
-          </div>
-          <nav aria-label="Primary navigation" className="flex items-center gap-5 text-xs">
-            <Link className="text-slate-400 transition hover:text-white" href="/">
-              Home
-            </Link>
-            <span aria-current="page" className="border-b border-amber-300 py-1 font-semibold text-amber-200">
-              Series Setup
-            </span>
-            <Link
-              className="text-slate-400 transition hover:text-white"
-              href={series ? `/series-planner?seriesId=${series.id}` : "/series-planner"}
-            >
-              Series Planner
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <NavBar current="series-setup" hrefs={series ? { "series-planner": `/series-planner?seriesId=${series.id}` } : undefined} />
 
       <div className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:py-8">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-3">

@@ -1,6 +1,7 @@
 "use client";
 
-import Link from "next/link";
+
+import NavBar from "@/components/NavBar";
 import { useEffect, useMemo, useState } from "react";
 
 import GameSummaryPanel from "./GameSummaryPanel";
@@ -416,20 +417,7 @@ export default function ScoutReport() {
       <div aria-hidden="true" className="pointer-events-none absolute -left-24 top-32 h-72 w-72 rounded-full bg-[#4aa6e5]/10 blur-[100px]" />
       <div aria-hidden="true" className="pointer-events-none absolute -right-20 top-[38rem] h-80 w-80 rounded-full bg-[#c8aa6e]/10 blur-[110px]" />
       <div className="relative">
-        <header className="border-b border-[#785A28]/55 bg-[#071323]/80">
-          <div className="mx-auto flex max-w-[1279px] flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
-            <Link aria-label="MacroMind home" className="flex items-center gap-2 text-[#c8aa6e]" href="/">
-              <span aria-hidden="true" className="text-xl">✦</span>
-              <span className="text-xs font-bold tracking-[0.32em]">MACROMIND</span>
-            </Link>
-            <nav aria-label="Main navigation" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-400">
-              <Link className="transition hover:text-white focus-visible:outline-2 focus-visible:outline-[#c8aa6e]" href="/">Home</Link>
-              <Link className="transition hover:text-white focus-visible:outline-2 focus-visible:outline-[#c8aa6e]" href="/series-setup">Series Setup</Link>
-              <Link className="transition hover:text-white focus-visible:outline-2 focus-visible:outline-[#c8aa6e]" href="/series-planner">Series Planner</Link>
-              <span aria-current="page" className="font-semibold text-[#e2c47d]">Scout Report</span>
-            </nav>
-          </div>
-        </header>
+        <NavBar current="scouting" />
 
         <div className="mx-auto max-w-[1279px] space-y-6 px-4 py-7 sm:px-6 sm:py-9 lg:px-8">
           <section aria-labelledby="scout-title" className="flex flex-wrap items-end justify-between gap-4">

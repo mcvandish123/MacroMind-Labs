@@ -79,7 +79,10 @@ export function ChampionLoadingArt({ name, className = "" }: { name: string; cla
           <span className="flex h-full items-center justify-center text-[9px] text-slate-400">No art</span>
         )}
       </span>
-      <span className="mt-1 truncate font-[family-name:var(--font-cinzel),Georgia,serif] text-[10px] uppercase tracking-[0.12em] text-amber-200" title={name}>
+      <span
+        className="mt-1 truncate font-[family-name:var(--font-cinzel),Georgia,serif] text-[clamp(10px,0.85vw,13px)] font-bold uppercase tracking-[0.1em] text-amber-200 [text-shadow:0_1px_2px_#000,0_0_6px_#000]"
+        title={name}
+      >
         {name}
       </span>
     </span>
@@ -90,6 +93,12 @@ export function LaneIcon({ role, size = 14 }: { role: string; size?: number }) {
   const src = LANE_ICONS[role];
   if (!src) return null;
   return <Image alt="" aria-hidden="true" className="inline-block" height={size} src={src} width={size} />;
+}
+
+function LaneFill({ role }: { role: string }) {
+  const src = LANE_ICONS[role];
+  if (!src) return null;
+  return <Image alt="" aria-hidden="true" className="object-contain" fill sizes="24px" src={src} />;
 }
 
 /**
@@ -103,6 +112,7 @@ export function PlayerCard({
   igl = false,
   canPick,
   onPick,
+  onToggleIgl,
 }: {
   playerName: string | null;
   role: string;
@@ -110,6 +120,8 @@ export function PlayerCard({
   igl?: boolean;
   canPick: boolean;
   onPick: () => void;
+  /** Makes this player the team's IGL, or clears it when they already are. */
+  onToggleIgl?: () => void;
 }) {
   const displayName = playerName ?? role;
   return (
@@ -134,16 +146,11 @@ export function PlayerCard({
         >
           {displayName}
         </p>
-        <p className="absolute left-[19%] top-[4%] flex max-h-[40%] items-center gap-1 truncate text-[8px] text-slate-300 [writing-mode:vertical-rl]">
-          {role}
-        </p>
         <div className="absolute bottom-[17%] left-[5%] w-[34%]">
           {championName ? (
             <ChampionLoadingArt name={championName} />
           ) : (
-            <span className="flex aspect-[308/400] w-full items-center justify-center border border-dashed border-slate-500/70 bg-black/40">
-              <LaneIcon role={role} size={18} />
-            </span>
+            <span aria-hidden="true" className="block aspect-[308/400] w-full border border-dashed border-slate-500/70 bg-black/40" />
           )}
         </div>
       </div>
@@ -155,6 +162,35 @@ export function PlayerCard({
         sizes="170px"
         src={igl ? FRAME_ASSETS.playerCardIgl : FRAME_ASSETS.playerCard}
       />
+      {/* Lane box, top right, as in the prototype. */}
+      <span
+        className="absolute right-[9%] top-[8%] flex aspect-square w-[15%] items-center justify-center border-2 border-amber-300/80 bg-[#050b15]/90"
+        title={role}
+      >
+        <span className="relative h-[70%] w-[70%]">
+          <LaneFill role={role} />
+        </span>
+      </span>
+      {onToggleIgl && (
+        <button
+          aria-label={igl ? `Remove ${displayName} as IGL` : `Make ${displayName} the IGL`}
+          aria-pressed={igl}
+          className={`absolute bottom-[4%] left-[8%] flex h-[13%] w-[22%] flex-col items-center justify-center rounded-sm transition focus-visible:outline-2 focus-visible:outline-amber-300 ${
+            igl ? "hover:bg-black/30" : "text-amber-200/50 hover:bg-black/50 hover:text-amber-200"
+          }`}
+          onClick={onToggleIgl}
+          title={igl ? "IGL · click to remove" : "Set as IGL"}
+          type="button"
+        >
+          {/* The IGL frame already draws the crown and label. */}
+          {!igl && (
+            <>
+              <span aria-hidden="true" className="text-[clamp(11px,1vw,16px)] leading-none">♛</span>
+              <span className="text-[clamp(7px,0.55vw,9px)] font-bold uppercase leading-none tracking-wider">IGL</span>
+            </>
+          )}
+        </button>
+      )}
       {!championName && (
         <button
           aria-label={`Choose ${role} pick`}

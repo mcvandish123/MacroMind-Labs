@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+
+import NavBar from "@/components/NavBar";
 
 import ChampionPicker from "./components/ChampionPicker";
 import ChampionPoolsPanel from "./components/ChampionPoolsPanel";
@@ -79,6 +80,8 @@ function TeamDraftPanel({
   completedGames,
   fearless,
   players,
+  iglRole,
+  onToggleIgl,
   canChooseChampions,
   actionPending,
   onPick,
@@ -91,6 +94,8 @@ function TeamDraftPanel({
   completedGames: CompletedGame[];
   fearless: boolean;
   players: TeamPools | null;
+  iglRole: DraftRole | null;
+  onToggleIgl: (teamId: TeamId, role: DraftRole) => void;
   canChooseChampions: boolean;
   actionPending: boolean;
   onPick: (teamId: TeamId, role: DraftRole) => void;
@@ -162,8 +167,10 @@ function TeamDraftPanel({
             <PlayerCard
               canPick={canChooseChampions && !actionPending}
               championName={pick ? nameOf(pick.champion_id) : null}
+              igl={iglRole === role}
               key={role}
               onPick={() => onPick(teamId, role)}
+              onToggleIgl={() => onToggleIgl(teamId, role)}
               playerName={player?.name ?? null}
               role={role}
             />
@@ -225,6 +232,11 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
   const [completionPending, setCompletionPending] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "success" | "error"; message: string } | null>(null);
   const [teamPools, setTeamPools] = useState<Record<TeamId, TeamPools | null>>({ team_a: null, team_b: null });
+  // In-game leader per team, chosen by the coach; kept for the whole series.
+  const [iglRoles, setIglRoles] = useState<Record<TeamId, DraftRole | null>>({ team_a: null, team_b: null });
+  const toggleIgl = useCallback((teamId: TeamId, role: DraftRole) => {
+    setIglRoles((previous) => ({ ...previous, [teamId]: previous[teamId] === role ? null : role }));
+  }, []);
   const handlePoolsChange = useCallback((teamId: TeamId, pools: TeamPools | null) => {
     setTeamPools((previous) => (previous[teamId] === pools ? previous : { ...previous, [teamId]: pools }));
   }, []);
@@ -327,6 +339,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
       setActiveBranch("main");
       setScenarioSnapshots(createEmptyScenarioSnapshots());
       setForkBoundarySelection(null);
+      setIglRoles({ team_a: null, team_b: null });
       const nextSnapshot = createInitialSnapshot();
       commitDraft(nextSnapshot.draft);
       setCompletedGames(nextSnapshot.completedGames);
@@ -553,27 +566,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
 
   return (
     <main className="min-h-screen bg-[#050b15] text-slate-100">
-      <header className="border-b border-slate-800 bg-[#071120]">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div aria-hidden="true" className="flex h-9 w-9 items-center justify-center border border-amber-300/70 text-sm font-black text-amber-300">
-              M
-            </div>
-            <div>
-              <p className="text-xs font-bold tracking-[0.35em] text-amber-300">MACROMIND</p>
-              <p className="text-[9px] uppercase tracking-[0.24em] text-slate-500">Series planning workspace</p>
-            </div>
-          </div>
-          <nav aria-label="Primary navigation" className="flex items-center gap-5 text-xs">
-            <Link className="text-slate-400 transition hover:text-white" href="/">
-              Home
-            </Link>
-            <span aria-current="page" className="border-b border-teal-300 py-1 font-semibold text-teal-200">
-              Series Planner
-            </span>
-          </nav>
-        </div>
-      </header>
+      <NavBar current="series-planner" />
 
       <div className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6 lg:py-8">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
@@ -816,6 +809,8 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                     fearless={series.fearless}
                     onBan={startBan}
                     onPick={startPick}
+                    iglRole={iglRoles.team_a}
+                    onToggleIgl={toggleIgl}
                     players={teamPools.team_a}
                     teamId="team_a"
                     teamName={teamAName}
@@ -832,6 +827,8 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                     fearless={series.fearless}
                     onBan={startBan}
                     onPick={startPick}
+                    iglRole={iglRoles.team_b}
+                    onToggleIgl={toggleIgl}
                     players={teamPools.team_b}
                     teamId="team_b"
                     teamName={teamBName}
