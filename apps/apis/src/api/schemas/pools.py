@@ -25,6 +25,10 @@ class PlayerPool(BaseModel):
     games: int
     kda: float
     kill_participation: float | None
+    gold_per_minute: float | None
+    gold_diff_at_15: float | None
+    cs_lead_at_15_rate: float | None
+    first_blood_rate: float | None
     confidence: ScoutingConfidenceTier
     champions: list[ChampionRecord]
 

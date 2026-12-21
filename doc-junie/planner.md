@@ -118,4 +118,14 @@
 - **Changed:** Nothing in Junie's code was edited by hand.
 - **Result:** 98 backend tests and ruff pass. The stats matched a separate calculation for all 220 players in 44 teams, and games, wins and dates did not change.
 - **Time saved:** Not measured
-- **PR:** Pending (feature/player-stats)
+- **PR:** [#18](https://github.com/mcvandish123/MacroMind-Labs/pull/18)
+
+### 2026-12-21 · Alexzander Rojan Payot · Player early-game stats (issue pending)
+
+- **Tool:** Junie in PyCharm for the API and its tests. Claude Code in the PyCharm terminal for the database columns, the GRID loader and the checks.
+- **Asked:** Add gold per minute, gold difference at 15, CS lead rate at 15, and first-blood rate to each player in `GET /teams/{team_id}/pools`.
+- **Produced:** Four nullable stats in the player pools API, compared with the lane opponent (same game, other team, same role). Five new columns in `001_grid_schema.sql`, filled by `load_grid.py`.
+- **Changed:** Nothing in Junie's code was edited by hand.
+- **Result:** 100 backend tests and ruff pass. The stats matched a separate calculation for all 220 players in 44 teams. The live GRID tables were reloaded with the same row counts. CS at 15 is the reading nearest 15:00 within 2 minutes, and is empty for 11% of player records.
+- **Time saved:** Not measured
+- **PR:** Pending (feature/player-early-game-stats)
