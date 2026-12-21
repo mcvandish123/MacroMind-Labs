@@ -16,7 +16,7 @@ type ResultsPanelProps = {
   onSaveNotes: () => void;
 };
 
-const panelHeading = "font-serif text-sm font-bold uppercase tracking-[0.18em] text-amber-100";
+const panelHeading = "font-display text-sm font-bold uppercase tracking-[0.18em] text-amber-100";
 
 export default function ResultsPanel({
   series,
