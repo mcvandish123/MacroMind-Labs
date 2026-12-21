@@ -35,6 +35,7 @@ def build_facts(
         raw += _pool_facts(request, coach_pools, names)
     raw += _opponent_pick_facts(request, opponent_report, names)
     raw += _ban_facts(request, opponent_report, names)
+    raw += _fearless_facts(request, opponent_report, names)
 
     return [
         CritiqueFact(
@@ -122,6 +123,25 @@ def _ban_facts(
         statement = (
             f"You banned {champion}, which the opponent picks in {observation.count} "
             f"of {observation.denominator} games."
+        )
+        facts.append((statement, observation.sample_size, observation.confidence))
+    return facts
+
+
+def _fearless_facts(
+    request: CritiqueRequest, report: ScoutingReport, names: dict[str, str]
+) -> list[_RawFact]:
+    """For each Fearless-locked champion: was it one of the opponent's usual picks?"""
+    observations = {o.champion_id: o for o in report.picks}
+    facts: list[_RawFact] = []
+    for champion_id in request.fearless_locked:
+        observation = observations.get(champion_id)
+        if observation is None or observation.count == 0:
+            continue
+        champion = names.get(champion_id, champion_id)
+        statement = (
+            f"{champion}, which the opponent picks in {observation.count} "
+            f"of {observation.denominator} games, is locked by Fearless this game."
         )
         facts.append((statement, observation.sample_size, observation.confidence))
     return facts
@@ -239,8 +259,9 @@ def _to_items(
     """Attach real evidence to each point and drop points citing unknown facts."""
     items: list[CritiqueItem] = []
     for point in points:
+        unique_ids = dict.fromkeys(point.fact_ids)  # drops repeats, keeps the order
         cited = [
-            facts_by_id[fact_id] for fact_id in point.fact_ids if fact_id in facts_by_id
+            facts_by_id[fact_id] for fact_id in unique_ids if fact_id in facts_by_id
         ]
         if not cited:
             continue
