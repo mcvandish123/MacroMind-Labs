@@ -24,6 +24,10 @@ def _row(
     latest_role: str | None,
     champion: str = "c1",
     games: int = 4,
+    kills: int = 0,
+    deaths: int = 0,
+    assists: int = 0,
+    team_kills: int = 0,
 ) -> dict:
     return {
         "team_name": "Alpha",
@@ -37,6 +41,10 @@ def _row(
         "games": games,
         "wins": 1,
         "last_played": date(2026, 1, 1),
+        "kills": kills,
+        "deaths": deaths,
+        "assists": assists,
+        "team_kills": team_kills,
     }
 
 
@@ -109,9 +117,40 @@ def test_unknown_role_is_kept_last() -> None:
     ]
 
 
+def test_kda_and_kill_participation_use_totals_across_champions() -> None:
+    rows = [
+        _row("top", "Top", "Top", "c1", kills=10, deaths=10, assists=0, team_kills=20),
+        _row("top", "Top", "Top", "c2", kills=0, deaths=1, assists=9, team_kills=10),
+    ]
+
+    player = build_team_pools("1", rows).players[0]
+
+    assert player.kda == 1.73
+    assert player.kill_participation == 0.633
+
+
+def test_kda_uses_one_as_the_minimum_death_denominator() -> None:
+    player = build_team_pools(
+        "1", [_row("top", "Top", "Top", kills=4, deaths=0, assists=1, team_kills=10)]
+    ).players[0]
+
+    assert player.kda == 5.0
+
+
+def test_kill_participation_is_none_when_team_has_no_kills() -> None:
+    player = build_team_pools(
+        "1", [_row("top", "Top", "Top", kills=0, deaths=1, assists=0, team_kills=0)]
+    ).players[0]
+
+    assert player.kill_participation is None
+
+
 def test_endpoints_return_teams_and_pools(client: TestClient) -> None:
     app.dependency_overrides[get_player_pools_provider] = lambda: _StubProvider(
-        [_row(p, r, r) for p, r in LINEUP]
+        [
+            _row(p, r, r, kills=1, deaths=1, assists=2, team_kills=5)
+            for p, r in LINEUP
+        ]
     )
 
     assert client.get("/teams").json() == [{"team_id": "1", "name": "Alpha"}]
@@ -120,6 +159,10 @@ def test_endpoints_return_teams_and_pools(client: TestClient) -> None:
         "Alpha",
         "2026-01-02",
         5,
+    )
+    assert all(
+        (player["kda"], player["kill_participation"]) == (3.0, 0.6)
+        for player in body["players"]
     )
     assert client.get("/teams/unknown/pools").status_code == 404
 
