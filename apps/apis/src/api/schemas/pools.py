@@ -23,6 +23,8 @@ class PlayerPool(BaseModel):
     name: str
     role: str | None
     games: int
+    kda: float
+    kill_participation: float | None
     confidence: ScoutingConfidenceTier
     champions: list[ChampionRecord]
 

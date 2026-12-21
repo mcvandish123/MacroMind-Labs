@@ -109,3 +109,13 @@
 - **Result:** 5 planner tests and eslint pass. In Game 5 with all four comfort champions banned, the rule now returns "short" instead of no warning. Not rechecked in the browser.
 - **Time saved:** Not measured
 - **PR:** [#17](https://github.com/mcvandish123/MacroMind-Labs/pull/17)
+
+### 2026-12-21 · Alexzander Rojan Payot · Player KDA and kill participation (issue pending)
+
+- **Tool:** Junie in PyCharm. Claude Code wrote the Junie prompt and checked the result.
+- **Asked:** Add KDA and kill participation to each player in `GET /teams/{team_id}/pools`, for the player stats pop-up in the Figma.
+- **Produced:** The two fields in `schemas/pools.py`, the query and totals in `services/player_pools.py`, and three new tests in `tests/test_player_pools.py`.
+- **Changed:** Nothing in Junie's code was edited by hand.
+- **Result:** 98 backend tests and ruff pass. The stats matched a separate calculation for all 220 players in 44 teams, and games, wins and dates did not change.
+- **Time saved:** Not measured
+- **PR:** Pending (feature/player-stats)
