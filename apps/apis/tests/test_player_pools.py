@@ -28,6 +28,15 @@ def _row(
     deaths: int = 0,
     assists: int = 0,
     team_kills: int = 0,
+    gold_earned_for_gpm: int = 0,
+    duration_seconds_for_gpm: int = 0,
+    gold_games_for_gpm: int = 0,
+    gold_diffs_at_15_sum: int = 0,
+    gold_diffs_at_15_games: int = 0,
+    cs_leads_at_15: int = 0,
+    cs_games_at_15: int = 0,
+    first_bloods: int = 0,
+    first_blood_games: int = 0,
 ) -> dict:
     return {
         "team_name": "Alpha",
@@ -45,6 +54,15 @@ def _row(
         "deaths": deaths,
         "assists": assists,
         "team_kills": team_kills,
+        "gold_earned_for_gpm": gold_earned_for_gpm,
+        "duration_seconds_for_gpm": duration_seconds_for_gpm,
+        "gold_games_for_gpm": gold_games_for_gpm,
+        "gold_diffs_at_15_sum": gold_diffs_at_15_sum,
+        "gold_diffs_at_15_games": gold_diffs_at_15_games,
+        "cs_leads_at_15": cs_leads_at_15,
+        "cs_games_at_15": cs_games_at_15,
+        "first_bloods": first_bloods,
+        "first_blood_games": first_blood_games,
     }
 
 
@@ -143,6 +161,59 @@ def test_kill_participation_is_none_when_team_has_no_kills() -> None:
     ).players[0]
 
     assert player.kill_participation is None
+
+
+def test_early_game_stats_use_totals_across_champions() -> None:
+    rows = [
+        _row(
+            "top",
+            "Top",
+            "Top",
+            "c1",
+            games=2,
+            gold_earned_for_gpm=6_000,
+            duration_seconds_for_gpm=1_200,
+            gold_games_for_gpm=2,
+            gold_diffs_at_15_sum=-40,
+            gold_diffs_at_15_games=2,
+            cs_leads_at_15=1,
+            cs_games_at_15=2,
+            first_bloods=1,
+            first_blood_games=2,
+        ),
+        _row(
+            "top",
+            "Top",
+            "Top",
+            "c2",
+            games=6,
+            gold_earned_for_gpm=36_000,
+            duration_seconds_for_gpm=3_600,
+            gold_games_for_gpm=6,
+            gold_diffs_at_15_sum=24,
+            gold_diffs_at_15_games=6,
+            cs_leads_at_15=5,
+            cs_games_at_15=6,
+            first_bloods=1,
+            first_blood_games=6,
+        ),
+    ]
+
+    player = build_team_pools("1", rows).players[0]
+
+    assert player.gold_per_minute == 525.0
+    assert player.gold_diff_at_15 == -2.0
+    assert player.cs_lead_at_15_rate == 0.75
+    assert player.first_blood_rate == 0.25
+
+
+def test_early_game_stats_are_none_without_usable_games() -> None:
+    player = build_team_pools("1", [_row("top", "Top", "Top")]).players[0]
+
+    assert player.gold_per_minute is None
+    assert player.gold_diff_at_15 is None
+    assert player.cs_lead_at_15_rate is None
+    assert player.first_blood_rate is None
 
 
 def test_endpoints_return_teams_and_pools(client: TestClient) -> None:

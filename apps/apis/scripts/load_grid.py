@@ -37,6 +37,10 @@ JUNGLE_EVENTS = (
     "player-completed-slayRiftScuttlerBot",
 )
 LANING_SECONDS = (120, 270)  # early laning: lanes are set, before the first rotations
+FIFTEEN_MINUTES = 900
+# How far from 15:00 a snapshot may be. GRID updates gold every few seconds but creep score rarely.
+MAX_GAP_SECONDS = {"gold": 60, "cs": 120}
+CREEPS = ("minion", "neutralMinion")
 
 
 def assign_roles(players: list[dict]) -> dict[str, str]:
@@ -82,12 +86,21 @@ def read_csv(path: Path) -> list[dict[str, str]]:
         ]
 
 
-def read_series(path: str) -> tuple[dict | None, Counter, dict]:
+def _keep_nearest(at_15: dict, stat: str, key: tuple, gap: int, value: int) -> None:
+    if gap <= MAX_GAP_SECONDS[stat] and gap < at_15[stat].get(key, (math.inf,))[0]:
+        at_15[stat][key] = (gap, value)
+
+
+def read_series(path: str) -> tuple[dict | None, Counter, dict, dict, dict]:
     """Final full state of the first feed session (a later session is a fragment), plus role signals:
-    jungle camps per (game, player) and median laning-phase position per (game, player)."""
+    jungle camps per (game, player) and median laning-phase position per (game, player).
+    Also {"gold" | "cs": {(game, player): (seconds from 15:00, value)}} and the players in each
+    game's first blood."""
     state, feeds, game_id = None, 0, None
     camps: Counter = Counter()
     samples: dict = defaultdict(list)
+    at_15: dict = {"gold": {}, "cs": {}}
+    first_blood: dict[str, set[str]] = {}
     with zstd.open(path, "rt", encoding="utf-8") as f:
         for line in f:
             events = json.loads(line)["events"]
@@ -100,13 +113,35 @@ def read_series(path: str) -> tuple[dict | None, Counter, dict]:
                     game_id = event["target"]["id"]
                 elif event["type"] in JUNGLE_EVENTS:
                     camps[(game_id, event["actor"]["id"])] += 1
+                elif (
+                    event["type"] == "player-killed-player"
+                    and game_id not in first_blood
+                ):
+                    kill = (event["actor"].get("stateDelta") or {}).get("game") or {}
+                    first_blood[game_id] = {event["actor"]["id"]} | {
+                        a["playerId"]
+                        for a in kill.get("killAssistsReceivedFromPlayer") or []
+                    }
                 series_state = event.get("seriesState") or {}
                 for g in series_state.get("games") or []:
-                    if (
-                        LANING_SECONDS[0]
-                        <= ((g.get("clock") or {}).get("currentSeconds") or -1)
-                        <= LANING_SECONDS[1]
-                    ):
+                    seconds = (g.get("clock") or {}).get("currentSeconds") or -1
+                    gap = abs(seconds - FIFTEEN_MINUTES)
+                    if gap <= max(MAX_GAP_SECONDS.values()):
+                        for t in g.get("teams") or []:
+                            for p in t.get("players") or []:
+                                key = (g["id"], p["id"])
+                                if "totalMoneyEarned" in p:
+                                    _keep_nearest(
+                                        at_15, "gold", key, gap, p["totalMoneyEarned"]
+                                    )
+                                if "unitKills" in p:
+                                    creeps = sum(
+                                        u["count"]
+                                        for u in p["unitKills"]
+                                        if u["unitName"] in CREEPS
+                                    )
+                                    _keep_nearest(at_15, "cs", key, gap, creeps)
+                    if LANING_SECONDS[0] <= seconds <= LANING_SECONDS[1]:
                         for t in g.get("teams") or []:
                             for p in t.get("players") or []:
                                 if pos := p.get("position"):
@@ -122,7 +157,7 @@ def read_series(path: str) -> tuple[dict | None, Counter, dict]:
         )
         for key, pts in samples.items()
     }
-    return state, camps, positions
+    return state, camps, positions, at_15, first_blood
 
 
 def build_rows(data_dir: str | Path) -> dict[str, list[tuple]]:
@@ -146,12 +181,13 @@ def build_rows(data_dir: str | Path) -> dict[str, list[tuple]]:
             teams.setdefault(g[f"team{n}_id"], g[f"team{n}_name"])
 
     best_of: dict[str, int | None] = {}
+    durations: dict[str, int | None] = {}
     game_players: list[tuple] = []
     draft_actions: list[tuple] = []
     player_roles: dict[str, Counter] = defaultdict(Counter)
 
     for series_id, s in series.items():
-        state, camps, positions = read_series(str(data / s["file"]))
+        state, camps, positions, at_15, first_blood = read_series(str(data / s["file"]))
         if state is None:
             continue
         fmt = state.get("format") or ""
@@ -162,6 +198,7 @@ def build_rows(data_dir: str | Path) -> dict[str, list[tuple]]:
             game = games.get(g["id"])
             if game is None:
                 continue
+            durations[g["id"]] = (g.get("clock") or {}).get("currentSeconds")
             for a in g.get("draftActions") or []:
                 champ = a.get("draftable") or {}
                 if champ.get("id"):
@@ -220,6 +257,12 @@ def build_rows(data_dir: str | Path) -> dict[str, list[tuple]]:
                             p.get("damageDealt"),
                             p.get("visionScore"),
                             p.get("netWorth"),
+                            p.get("totalMoneyEarned"),
+                            at_15["gold"].get((g["id"], p["id"]), (None, None))[1],
+                            at_15["cs"].get((g["id"], p["id"]), (None, None))[1],
+                            p["id"] in first_blood[g["id"]]
+                            if g["id"] in first_blood
+                            else None,
                         )
                     )
 
@@ -263,6 +306,7 @@ def build_rows(data_dir: str | Path) -> dict[str, list[tuple]]:
                 g["winner_team_id"] or None,
                 side_team(g, "blue"),
                 side_team(g, "red"),
+                durations.get(gid),
             )
             for gid, g in sorted(games.items())
         ],
@@ -276,9 +320,10 @@ COLUMNS = {
     "champions": "champion_id, name",
     "players": "player_id, name, team_id, role",
     "series": "series_id, event, stage, scheduled_start, best_of",
-    "games": "game_id, series_id, game_number, patch, started_at, valid, winner_team_id, blue_team_id, red_team_id",
+    "games": "game_id, series_id, game_number, patch, started_at, valid, winner_team_id, blue_team_id, "
+    "red_team_id, duration_seconds",
     "game_players": "game_id, player_id, team_id, side, role, champion_id, win, kills, deaths, assists, "
-    "damage_dealt, vision_score, net_worth",
+    "damage_dealt, vision_score, net_worth, gold_earned, gold_at_15, cs_at_15, first_blood",
     "draft_actions": "game_id, seq, team_id, action, champion_id",
 }
 

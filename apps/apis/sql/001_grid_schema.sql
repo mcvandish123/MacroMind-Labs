@@ -67,6 +67,14 @@ create table if not exists grid.draft_actions (
     primary key (game_id, seq)
 );
 
+-- Added after the first load, so existing databases get them too.
+alter table grid.games add column if not exists duration_seconds integer;
+alter table grid.game_players
+    add column if not exists gold_earned integer,
+    add column if not exists gold_at_15  integer,
+    add column if not exists cs_at_15    integer, -- lane and jungle minions, from the snapshot nearest 15:00
+    add column if not exists first_blood boolean; -- got the kill or an assist
+
 create index if not exists game_players_team_idx on grid.game_players (team_id);
 create index if not exists game_players_player_idx on grid.game_players (player_id);
 create index if not exists draft_actions_team_idx on grid.draft_actions (team_id);

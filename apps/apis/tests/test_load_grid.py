@@ -99,6 +99,7 @@ def _team(team_id, side, prefix, champs, positions=None):
                 "damageDealt": 100,
                 "visionScore": 9.5,
                 "netWorth": 500,
+                "totalMoneyEarned": 9000,
                 "inventory": {"items": [{"name": "World Atlas"}] if i == 4 else []},
                 **(
                     {"position": {"x": positions[i][0], "y": positions[i][1]}}
@@ -163,11 +164,33 @@ def _data_dir(tmp_path):
             }
         ]
     }
+
+    def snapshot(seconds, **stats):
+        player = {"id": "p2", **stats}
+        clock = {"currentSeconds": seconds}
+        teams = [{"id": "1", "players": [player]}]
+        return {
+            "type": "x",
+            "seriesState": {"games": [{"id": "g1", "clock": clock, "teams": teams}]},
+        }
+
+    def kill(killer, *assists):
+        received = [{"playerId": a} for a in assists]
+        delta = {"game": {"killAssistsReceivedFromPlayer": received}}
+        actor = {"id": killer, "stateDelta": delta}
+        return {"type": "player-killed-player", "actor": actor}
+
+    creeps = [
+        {"unitName": "minion", "count": 100},
+        {"unitName": "neutralMinion", "count": 20},
+        {"unitName": "ward", "count": 7},
+    ]
     final = {
         "format": "best-of-3",
         "games": [
             {
                 "id": "g1",
+                "clock": {"currentSeconds": 1800},
                 "draftActions": [
                     {
                         "sequenceNumber": 1,
@@ -190,6 +213,12 @@ def _data_dir(tmp_path):
         {"type": "series-started-game", "target": {"id": "g1"}},
         *[{"type": "player-killed-BTierNPC", "actor": {"id": "p1"}}] * 3,
         {"type": "x", "seriesState": laning},
+        kill("p2", "p1"),
+        kill("q0"),
+        snapshot(840, unitKills=creeps),
+        snapshot(898, totalMoneyEarned=5000),
+        snapshot(910, totalMoneyEarned=5100),
+        snapshot(1030, unitKills=[], totalMoneyEarned=7000),
         {"type": "y", "includesFullState": True, "seriesState": final},
     ]
     fragment = [
@@ -210,7 +239,7 @@ def test_build_rows(tmp_path):
 
     assert rows["series"] == [("s1", "LCS", "Groups", "2026-01-01T00:00:00Z", 3)]
     assert rows["games"] == [
-        ("g1", "s1", 1, "16.1", "2026-01-01T00:10:00Z", True, "1", "1", "2")
+        ("g1", "s1", 1, "16.1", "2026-01-01T00:10:00Z", True, "1", "1", "2", 1800)
     ]
     assert dict(rows["teams"]) == {
         "1": "Alpha",
@@ -229,7 +258,10 @@ def test_build_rows(tmp_path):
     assert by_player["q0"][4] is None  # no laning positions for this team: no guess
     assert by_player["p0"][6] is True and by_player["q0"][6] is False
     assert by_player["q1"][5] is None  # blank champion stays empty, not ""
-    assert by_player["p2"][7:] == (2, 1, 2, 100, 9.5, 500)
+    # Stats at 15:00 come from the nearest snapshot in range, and wards are not creep score.
+    assert by_player["p2"][7:] == (2, 1, 2, 100, 9.5, 500, 9000, 5000, 120, True)
+    assert by_player["p3"][11 + 3 :] == (None, None, False)  # no snapshot: no guess
+    assert {p for p, r in by_player.items() if r[-1]} == {"p1", "p2"}
 
     players = {r[0]: r for r in rows["players"]}
     assert players["p0"] == ("p0", "P0", "1", "Top")
