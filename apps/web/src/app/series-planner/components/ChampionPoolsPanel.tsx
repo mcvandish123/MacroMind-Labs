@@ -12,6 +12,7 @@ import type {
   TeamPools,
 } from "@/services/api";
 import { api } from "@/services/api";
+import { ChampionSquare, LaneIcon, type PoolTileState } from "@/features/champion-assets/ChampionArt";
 import { DRAFT_ROLES, getChampionAvailability, getPoolWarning, getRolePick, matchGridTeam } from "../planner-state";
 
 type ChampionPoolsPanelProps = {
@@ -26,6 +27,8 @@ type ChampionPoolsPanelProps = {
   catalogError: string | null;
   catalogStatus: ChampionCatalogResponse["status"] | null;
   catalogMessage: string | null;
+  /** Reports each team's loaded GRID lineup so the draft board can name players. */
+  onPoolsChange?: (teamId: TeamId, pools: TeamPools | null) => void;
 };
 
 type ChampionEntry = {
@@ -39,6 +42,14 @@ const AVAILABILITY_PRESENTATION = {
   picked: { label: "Picked this game", icon: "◆", classes: "border-slate-400/40 bg-slate-800/70 text-slate-200" },
   fearless_locked: { label: "Fearless locked", icon: "🔒", classes: "border-amber-300/50 bg-amber-950/30 text-amber-100" },
 } as const;
+
+const TILE_STATE: Record<ChampionEntry["availability"], PoolTileState> = {
+  available: "available",
+  banned: "banned",
+  picked: "picked",
+  fearless_locked: "locked",
+};
+const STATE_ORDER: Record<PoolTileState, number> = { available: 0, picked: 1, banned: 2, locked: 3 };
 
 function AvailabilityBadge({ status }: { status: ChampionEntry["availability"] }) {
   const presentation = AVAILABILITY_PRESENTATION[status];
@@ -58,22 +69,7 @@ function ChampionRow({ entry, expanded = false }: { entry: ChampionEntry; expand
   const { champion, availability } = entry;
   return (
     <li className={`flex min-w-0 items-center gap-2 rounded-md border border-slate-800 bg-[#050d19] ${expanded ? "p-2.5" : "p-2"}`}>
-      {champion.portrait_url ? (
-        <span
-          aria-label={`${champion.name} portrait`}
-          className={`${expanded ? "h-11 w-11" : "h-8 w-8"} shrink-0 rounded border border-teal-300/40 bg-cover bg-center`}
-          role="img"
-          style={{ backgroundImage: `url("${champion.portrait_url}")` }}
-        />
-      ) : (
-        <span
-          aria-label="Portrait unavailable"
-          className={`${expanded ? "h-11 w-11" : "h-8 w-8"} flex shrink-0 items-center justify-center rounded border border-slate-700 bg-slate-800 text-[8px] font-bold text-slate-400`}
-          role="img"
-        >
-          GRID
-        </span>
-      )}
+      <ChampionSquare fallbackUrl={champion.portrait_url} name={champion.name} size={expanded ? 44 : 32} state={TILE_STATE[availability]} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[11px] font-semibold text-slate-100">{champion.name}</span>
         <span className="block truncate text-[9px] text-slate-500">
@@ -85,7 +81,7 @@ function ChampionRow({ entry, expanded = false }: { entry: ChampionEntry; expand
   );
 }
 
-const POOL_PREVIEW_SIZE = 5;
+const POOL_PREVIEW_SIZE = 4;
 
 function TeamRolePool({
   teamId,
@@ -97,6 +93,8 @@ function TeamRolePool({
   championNames,
   gridTeams,
   gridTeamsError,
+  query,
+  onPoolsChange,
 }: {
   teamId: TeamId;
   teamName: string;
@@ -107,7 +105,10 @@ function TeamRolePool({
   championNames: Map<string, string>;
   gridTeams: GridTeam[] | null;
   gridTeamsError: boolean;
+  query: string;
+  onPoolsChange?: (teamId: TeamId, pools: TeamPools | null) => void;
 }) {
+  const [expandedRoles, setExpandedRoles] = useState<Set<string>>(new Set());
   const [chosenTeamId, setChosenTeamId] = useState<string | null>(null);
   const [result, setResult] = useState<{ gridTeamId: string; pools: TeamPools | null } | null>(null);
   const gridTeamId = chosenTeamId ?? matchGridTeam(teamName, gridTeams ?? [])?.team_id ?? "";
@@ -126,6 +127,11 @@ function TeamRolePool({
 
   const current = result?.gridTeamId === gridTeamId ? result : null;
   const pools = current?.pools ?? null;
+  const searchTerm = query.trim().toLocaleLowerCase();
+
+  useEffect(() => {
+    onPoolsChange?.(teamId, pools);
+  }, [onPoolsChange, pools, teamId]);
   const message = gridTeamsError
     ? "Player pools could not be loaded. Check that the API and database are running."
     : !gridTeams
@@ -139,8 +145,8 @@ function TeamRolePool({
             : `Lineup from ${pools.lineup_date}. Champions seen in GRID games, not a complete pool.`;
 
   return (
-    <section className="rounded-lg border border-slate-800 bg-[#071120] p-2.5">
-      <h3 className="truncate text-xs font-semibold text-amber-100" title={teamName}>{teamName}</h3>
+    <section className="py-1">
+      <h3 className="truncate font-[family-name:var(--font-cinzel),Georgia,serif] text-xs font-bold uppercase tracking-[0.22em] text-teal-300" title={teamName}>{teamName}</h3>
       {gridTeams && (
         <select
           aria-label={`GRID team for ${teamName}`}
@@ -160,12 +166,24 @@ function TeamRolePool({
           const remaining = player?.champions.filter(
             ({ champion_id }) => getChampionAvailability(champion_id, draft, completedGames, fearless) === "available",
           );
+          const tiles = (player?.champions ?? [])
+            .filter(({ name }) => !searchTerm || name.toLocaleLowerCase().includes(searchTerm))
+            .map(({ champion_id, name, games }) => ({
+              name,
+              games,
+              state: TILE_STATE[getChampionAvailability(champion_id, draft, completedGames, fearless)],
+            }))
+            .sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state]);
+          const showAll = expandedRoles.has(role);
+          const visibleTiles = showAll ? tiles : tiles.slice(0, POOL_PREVIEW_SIZE);
+          const hiddenCount = tiles.length - visibleTiles.length;
           const warning = player && getPoolWarning(player, Boolean(pick), draft, completedGames, fearless, bestOf);
           const smallSample = player?.confidence === "insufficient_data" || player?.confidence === "low";
           return (
             <li className="border-t border-slate-800/80 pt-1.5 text-[10px]" key={role}>
               <div className="flex items-center justify-between gap-2">
-                <span className="min-w-0 truncate text-slate-300">
+                <span className="flex min-w-0 items-center gap-1 truncate uppercase tracking-wider text-slate-300">
+                  <LaneIcon role={role} size={12} />
                   {role}
                   {player && <span className="font-semibold text-slate-100"> · {player.name}</span>}
                 </span>
@@ -176,11 +194,37 @@ function TeamRolePool({
                 )}
               </div>
               {championName && <p className="truncate text-amber-100" title={championName}>Current pick: {championName}</p>}
-              {remaining && (
-                <p className="mt-0.5 leading-4 text-slate-400">
-                  {remaining.slice(0, POOL_PREVIEW_SIZE).map(({ name, games }) => `${name} ${games}`).join(" · ") || "No observed champions left"}
-                  {remaining.length > POOL_PREVIEW_SIZE && ` · +${remaining.length - POOL_PREVIEW_SIZE} more`}
-                </p>
+              {player && (
+                tiles.length === 0 ? (
+                  <p className="mt-1 text-slate-500">{searchTerm ? "No match in this pool." : "No observed champions."}</p>
+                ) : (
+                  <ul aria-label={`${player.name} champion pool`} className="mt-1.5 flex flex-wrap gap-1.5">
+                    {visibleTiles.map((tile) => (
+                      <li key={tile.name} title={`${tile.name}: ${tile.games} GRID games`}>
+                        <ChampionSquare name={tile.name} showName size={58} state={tile.state} />
+                      </li>
+                    ))}
+                    {(hiddenCount > 0 || showAll) && tiles.length > POOL_PREVIEW_SIZE && (
+                      <li>
+                        <button
+                          aria-expanded={showAll}
+                          className="flex h-[58px] w-[58px] flex-col items-center justify-center rounded-[3px] border border-slate-600 text-[11px] leading-4 text-slate-200 hover:border-teal-300 focus-visible:outline-2 focus-visible:outline-teal-300"
+                          onClick={() =>
+                            setExpandedRoles((previous) => {
+                              const next = new Set(previous);
+                              if (next.has(role)) next.delete(role);
+                              else next.add(role);
+                              return next;
+                            })
+                          }
+                          type="button"
+                        >
+                          {showAll ? "less" : <>+{hiddenCount}<span className="text-[9px] text-slate-400">more</span></>}
+                        </button>
+                      </li>
+                    )}
+                  </ul>
+                )
               )}
               {warning && (
                 <p
@@ -214,6 +258,7 @@ export default function ChampionPoolsPanel({
   catalogError,
   catalogStatus,
   catalogMessage,
+  onPoolsChange,
 }: ChampionPoolsPanelProps) {
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState(false);
@@ -270,7 +315,17 @@ export default function ChampionPoolsPanel({
     <section aria-labelledby="remaining-pools-title" className="min-w-0 rounded-xl border border-amber-300/35 bg-[#071321] p-3 shadow-lg shadow-black/20">
       <header className="mb-3 border-b border-slate-800 pb-3">
         <p className="text-[9px] font-semibold uppercase tracking-[0.28em] text-teal-300">Observed in GRID games</p>
-        <h2 className="mt-1 text-sm font-bold uppercase tracking-wider text-amber-100" id="remaining-pools-title">Remaining pools</h2>
+        <h2 className="mt-1 font-[family-name:var(--font-cinzel),Georgia,serif] text-sm font-bold uppercase tracking-wider text-amber-100" id="remaining-pools-title">Remaining pools</h2>
+        <label className="sr-only" htmlFor="pool-champion-search">Search champions</label>
+        <input
+          autoComplete="off"
+          className="mt-3 w-full rounded border border-slate-600 bg-[#050d19] px-2.5 py-2 text-xs text-white outline-none placeholder:text-slate-500 focus:border-teal-300 focus:ring-2 focus:ring-teal-300/20"
+          id="pool-champion-search"
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search here"
+          type="search"
+          value={query}
+        />
       </header>
 
       <div className="space-y-2">
@@ -284,6 +339,8 @@ export default function ChampionPoolsPanel({
             gridTeams={gridTeams}
             gridTeamsError={gridTeamsError}
             key={`${teamId}-${teamName}`}
+            onPoolsChange={onPoolsChange}
+            query={query}
             teamId={teamId}
             teamName={teamName}
           />
@@ -295,16 +352,6 @@ export default function ChampionPoolsPanel({
         <p className="mt-1 text-[9px] leading-4 text-slate-500">
           Catalog availability is global; it is not a team or player pool.
         </p>
-        <label className="sr-only" htmlFor="pool-champion-search">Search observed champions</label>
-        <input
-          autoComplete="off"
-          className="mt-2 w-full rounded border border-slate-700 bg-[#050d19] px-2 py-1.5 text-[10px] text-white outline-none placeholder:text-slate-500 focus:border-teal-300 focus:ring-2 focus:ring-teal-300/20"
-          id="pool-champion-search"
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search name or ID"
-          type="search"
-          value={query}
-        />
 
         {catalogLoading ? (
           <p className="mt-2 text-[10px] text-slate-400" role="status">Loading verified GRID catalog…</p>

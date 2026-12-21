@@ -5,6 +5,7 @@ import Link from "next/link";
 
 import ChampionPicker from "./components/ChampionPicker";
 import ChampionPoolsPanel from "./components/ChampionPoolsPanel";
+import { ChampionSquare, PlayerCard } from "@/features/champion-assets/ChampionArt";
 import { getScoutingSummaryConfidence } from "@/features/scouting/summary-confidence";
 import { upsertScoutingSummary } from "@/features/scouting/summary-store";
 import {
@@ -34,6 +35,7 @@ import type {
   Series,
   SeriesScore,
   TeamId,
+  TeamPools,
   TeamSideAssignments,
 } from "@/services/api";
 import { api } from "@/services/api";
@@ -67,11 +69,16 @@ function getTeamName(series: Series, teamId: TeamId): string {
   return teamId === "team_a" ? series.blue_team : series.red_team;
 }
 
+const FEARLESS_PREVIEW_SIZE = 5;
+
 function TeamDraftPanel({
   draft,
   teamId,
   teamName,
   championNames,
+  completedGames,
+  fearless,
+  players,
   canChooseChampions,
   actionPending,
   onPick,
@@ -81,6 +88,9 @@ function TeamDraftPanel({
   teamId: TeamId;
   teamName: string;
   championNames: Map<string, string>;
+  completedGames: CompletedGame[];
+  fearless: boolean;
+  players: TeamPools | null;
   canChooseChampions: boolean;
   actionPending: boolean;
   onPick: (teamId: TeamId, role: DraftRole) => void;
@@ -89,88 +99,104 @@ function TeamDraftPanel({
   const bans = getTeamBans(draft, teamId);
   const picks = getTeamPickCount(draft, teamId);
   const bansRemaining = 5 - bans.length;
+  const side = draft.team_sides?.[teamId];
+  const nameOf = (championId: string) => championNames.get(championId) ?? championId;
+  const fearlessLocks = fearless
+    ? [
+        ...new Set(
+          completedGames.flatMap((game) =>
+            game.actions
+              .filter((action) => action.kind === "pick" && action.team_id === teamId)
+              .map((action) => action.champion_id),
+          ),
+        ),
+      ]
+    : [];
 
   return (
-    <section className="rounded-xl border border-amber-400/40 bg-[#091629] p-4 shadow-lg shadow-black/20">
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <p className="text-[10px] uppercase tracking-[0.3em] text-teal-300">
-            {teamId === "team_a" ? "Team A" : "Team B"}
+    <section aria-label={`${teamName} draft`} className="min-w-0">
+      <header className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="truncate font-[family-name:var(--font-cinzel),Georgia,serif] text-base font-bold uppercase tracking-[0.14em] text-teal-300" title={teamName}>
+            {teamName}
+          </h3>
+          <p className="text-[10px] uppercase tracking-wider text-slate-500">
+            {side ? `${side} side · ` : ""}{picks}/5 picks
           </p>
-          <h3 className="text-lg font-semibold text-amber-100">{teamName}</h3>
         </div>
-        <span className="rounded border border-slate-700 px-2 py-1 text-[10px] uppercase tracking-wider text-slate-400">
-          {picks}/5 picks
-        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 flex items-center gap-1 text-[11px] uppercase tracking-wider text-slate-400">
+            <span aria-hidden="true" className="text-rose-400">⊘</span> Bans
+          </span>
+          <ol aria-label={`${teamName} bans`} className="flex gap-1">
+            {Array.from({ length: 5 }, (_, index) => {
+              const ban = bans[index];
+              return (
+                <li key={ban?.champion_id ?? `empty-${index}`}>
+                  {ban ? (
+                    <ChampionSquare fallbackUrl={null} name={nameOf(ban.champion_id)} size={40} state="banned" />
+                  ) : (
+                    <button
+                      aria-label={`Add a ban for ${teamName}`}
+                      className="flex h-[35px] w-10 items-center justify-center rounded-[3px] border border-dashed border-rose-400/40 text-sm text-rose-200/70 transition hover:border-rose-300 hover:bg-rose-950/40 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-teal-300"
+                      disabled={!canChooseChampions || actionPending || bansRemaining === 0 || index !== bans.length}
+                      onClick={() => onBan(teamId)}
+                      title={index === bans.length ? "Add ban" : "Empty ban slot"}
+                      type="button"
+                    >
+                      {index === bans.length ? "+" : ""}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
       </header>
 
-      <div className="mb-4 rounded-lg border border-slate-800 bg-[#060f1d] p-3">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <h4 className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-300">Bans</h4>
-          <button
-            aria-label={`Add a ban for ${teamName}`}
-            className="rounded border border-teal-400/60 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-teal-200 transition hover:bg-teal-400/10 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-teal-300"
-            disabled={!canChooseChampions || actionPending || bansRemaining === 0}
-            onClick={() => onBan(teamId)}
-            type="button"
-          >
-            Add ban ({bans.length}/5)
-          </button>
-        </div>
-        <div aria-label={`${teamName} bans`} className="grid grid-cols-5 gap-1.5">
-          {Array.from({ length: 5 }, (_, index) => {
-            const ban = bans[index];
-            const name = ban ? championNames.get(ban.champion_id) ?? ban.champion_id : null;
-            return (
-              <div
-                aria-label={ban ? `Banned: ${name}` : "Empty ban slot"}
-                className={`flex min-h-11 items-center justify-center rounded border px-1 text-center text-[10px] ${
-                  ban
-                    ? "border-rose-400/60 bg-rose-950/40 text-rose-100"
-                    : "border-dashed border-slate-700 text-slate-600"
-                }`}
-                key={ban?.champion_id ?? `empty-${index}`}
-                title={ban ? `Banned: ${name}` : "Empty ban slot"}
-              >
-                {name ?? "—"}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
         {DRAFT_ROLES.map((role) => {
           const pick = getRolePick(draft, teamId, role);
-          const name = pick ? championNames.get(pick.champion_id) ?? pick.champion_id : null;
+          const player = players?.players.find((candidate) => candidate.role === role);
           return (
-            <div className="rounded-lg border border-slate-800 bg-[#0b1a2c] p-3" key={role}>
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
-                    {role}
-                  </p>
-                  <p className="mt-1 truncate text-sm font-medium text-slate-100">
-                    {name ?? "No champion selected"}
-                  </p>
-                </div>
-                <button
-                  aria-label={pick ? `${role} pick selected` : `Choose ${role} pick for ${teamName}`}
-                  className="shrink-0 rounded border border-amber-300/50 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-amber-100 transition hover:bg-amber-300/10 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-teal-300"
-                  disabled={!canChooseChampions || actionPending || Boolean(pick)}
-                  onClick={() => onPick(teamId, role)}
-                  type="button"
-                >
-                  {pick ? "Picked" : "Pick"}
-                </button>
-              </div>
-              <p className="mt-2 border-t border-slate-800 pt-2 text-[10px] text-slate-500">
-                Player assignment unavailable
-              </p>
-            </div>
+            <PlayerCard
+              canPick={canChooseChampions && !actionPending}
+              championName={pick ? nameOf(pick.champion_id) : null}
+              key={role}
+              onPick={() => onPick(teamId, role)}
+              playerName={player?.name ?? null}
+              role={role}
+            />
           );
         })}
       </div>
+
+      {fearless && (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 flex items-center gap-1 text-[11px] uppercase tracking-wider text-slate-400">
+            <span aria-hidden="true">🔒</span> Fearless
+          </span>
+          {fearlessLocks.length === 0 ? (
+            <span className="text-[11px] text-slate-500">No champions locked yet</span>
+          ) : (
+            <ol aria-label={`${teamName} Fearless locks`} className="flex flex-wrap gap-1">
+              {fearlessLocks.slice(0, FEARLESS_PREVIEW_SIZE).map((championId) => (
+                <li key={championId}>
+                  <ChampionSquare name={nameOf(championId)} size={40} state="locked" />
+                </li>
+              ))}
+              {fearlessLocks.length > FEARLESS_PREVIEW_SIZE && (
+                <li
+                  className="flex h-[35px] w-10 items-center justify-center rounded-[3px] border border-slate-600 text-[11px] text-slate-300"
+                  title={fearlessLocks.slice(FEARLESS_PREVIEW_SIZE).map(nameOf).join(", ")}
+                >
+                  +{fearlessLocks.length - FEARLESS_PREVIEW_SIZE}
+                </li>
+              )}
+            </ol>
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -198,6 +224,10 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
   const [actionPending, setActionPending] = useState(false);
   const [completionPending, setCompletionPending] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "success" | "error"; message: string } | null>(null);
+  const [teamPools, setTeamPools] = useState<Record<TeamId, TeamPools | null>>({ team_a: null, team_b: null });
+  const handlePoolsChange = useCallback((teamId: TeamId, pools: TeamPools | null) => {
+    setTeamPools((previous) => (previous[teamId] === pools ? previous : { ...previous, [teamId]: pools }));
+  }, []);
   const forkBoundary = Math.min(forkBoundarySelection ?? mainDraft.actions.length, mainDraft.actions.length);
   const scenariosCreated = SCENARIO_BRANCHES.every((branch) => scenarioSnapshots[branch] !== null);
   const activeCompletedGames =
@@ -722,7 +752,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
               </p>
             </section>
 
-            <div className="grid gap-5 xl:grid-cols-[minmax(250px,280px)_minmax(0,1fr)_300px]">
+            <div className="grid gap-5 xl:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]">
               <ChampionPoolsPanel
                 bestOf={series.best_of}
                 catalogError={catalog.error}
@@ -733,6 +763,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                 completedGames={activeCompletedGames}
                 draft={draft}
                 fearless={series.fearless}
+                onPoolsChange={handlePoolsChange}
                 teamAName={teamAName}
                 teamBName={teamBName}
               />
@@ -742,7 +773,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                     <p className="text-[10px] uppercase tracking-[0.3em] text-teal-300">
                       {activeBranch === "main" ? "Main draft" : SCENARIO_LABELS[activeBranch]}
                     </p>
-                    <h2 className="mt-1 text-lg font-bold uppercase tracking-[0.1em] text-amber-100">
+                    <h2 className="mt-1 font-[family-name:var(--font-cinzel),Georgia,serif] text-lg font-bold uppercase tracking-[0.1em] text-amber-100">
                       Game {draft.game_number} Draft Board
                     </h2>
                     <p className="mt-1 text-xs text-slate-500">Select a role slot or team ban, then choose from verified catalog entries.</p>
@@ -775,24 +806,33 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                   </p>
                 ) : null}
 
-                <div className="grid gap-4 2xl:grid-cols-2">
+                <div className="space-y-5">
                   <TeamDraftPanel
                     actionPending={actionPending || completionPending || (activeBranch === "main" && seriesFinished)}
                     canChooseChampions={canChooseChampions && Boolean(series)}
                     championNames={championNames}
+                    completedGames={activeCompletedGames}
                     draft={draft}
+                    fearless={series.fearless}
                     onBan={startBan}
                     onPick={startPick}
+                    players={teamPools.team_a}
                     teamId="team_a"
                     teamName={teamAName}
                   />
+                  <div aria-hidden="true" className="flex items-center gap-4 text-xs uppercase tracking-[0.3em] text-slate-500">
+                    <span className="h-px flex-1 bg-slate-700" />vs<span className="h-px flex-1 bg-slate-700" />
+                  </div>
                   <TeamDraftPanel
                     actionPending={actionPending || completionPending || (activeBranch === "main" && seriesFinished)}
                     canChooseChampions={canChooseChampions && Boolean(series)}
                     championNames={championNames}
+                    completedGames={activeCompletedGames}
                     draft={draft}
+                    fearless={series.fearless}
                     onBan={startBan}
                     onPick={startPick}
+                    players={teamPools.team_b}
                     teamId="team_b"
                     teamName={teamBName}
                   />
@@ -865,7 +905,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                 ) : null}
               </section>
 
-              <aside className="space-y-4">
+              <aside className="grid gap-4 md:grid-cols-3 xl:col-span-2">
                 <section className="rounded-xl border border-slate-700 bg-[#091629] p-4">
                   <h2 className="text-xs font-semibold uppercase tracking-[0.24em] text-amber-100">Series status</h2>
                   <div className="mt-3 grid grid-cols-2 gap-2">
@@ -917,6 +957,15 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
           </>
         )}
       </div>
+
+      <footer className="border-t border-slate-800 px-4 py-4 text-center text-[10px] leading-4 text-slate-500 sm:px-6">
+        <p>
+          MacroMind isn&apos;t endorsed by Riot Games and doesn&apos;t reflect the views or opinions of Riot Games or anyone
+          officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are
+          trademarks or registered trademarks of Riot Games, Inc.
+        </p>
+        <p className="mt-1">Champion art from Riot Games Data Dragon. Player photos are test placeholders.</p>
+      </footer>
 
       <ChampionPicker
         key={

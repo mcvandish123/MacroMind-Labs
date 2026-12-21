@@ -1,0 +1,171 @@
+import Image from "next/image";
+
+import { FRAME_ASSETS, getChampionArt, LANE_ICONS, TEST_PLAYER_PORTRAIT } from "./champion-assets";
+
+export type PoolTileState = "available" | "banned" | "picked" | "locked";
+
+const POOL_FRAMES: Record<Exclude<PoolTileState, "available">, string> = {
+  banned: FRAME_ASSETS.poolBanned,
+  picked: FRAME_ASSETS.poolPicked,
+  locked: FRAME_ASSETS.poolLocked,
+};
+
+const STATE_LABELS: Record<PoolTileState, string> = {
+  available: "available",
+  banned: "banned",
+  picked: "picked",
+  locked: "Fearless locked",
+};
+
+/** Square champion icon (Data Dragon "champion square") inside a MacroMind pool frame. */
+export function ChampionSquare({
+  name,
+  state = "available",
+  size = 64,
+  showName = false,
+  fallbackUrl = null,
+}: {
+  name: string;
+  state?: PoolTileState;
+  size?: number;
+  showName?: boolean;
+  fallbackUrl?: string | null;
+}) {
+  const art = getChampionArt(name);
+  const src = art?.square ?? fallbackUrl;
+  const dimmed = state === "locked" || state === "picked" || state === "banned";
+  return (
+    <span
+      className={`relative inline-block shrink-0 overflow-hidden ${state === "available" ? "rounded-[3px] border-2 border-teal-300/70 bg-[#091425]" : ""}`}
+      style={{ width: size, height: Math.round(size * (state === "available" ? 1 : 72 / 82)) }}
+      title={`${name} · ${STATE_LABELS[state]}`}
+    >
+      {state !== "available" && (
+        <Image alt="" aria-hidden="true" className="pointer-events-none select-none" fill sizes={`${size}px`} src={POOL_FRAMES[state]} />
+      )}
+      <span className={`absolute ${state === "available" ? "inset-0" : "inset-[7%]"} overflow-hidden`}>
+        {src ? (
+          <Image
+            alt={`${name} (${STATE_LABELS[state]})`}
+            className={`object-cover ${dimmed ? "opacity-70 grayscale-[35%]" : ""}`}
+            fill
+            sizes={`${size}px`}
+            src={src}
+          />
+        ) : (
+          <span className="flex h-full w-full items-center justify-center bg-slate-800 text-[9px] font-bold text-slate-400">
+            {name.slice(0, 3).toUpperCase()}
+          </span>
+        )}
+      </span>
+      {showName && (
+        <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/90 to-transparent px-1 pt-2 text-[10px] leading-4 text-white">
+          {name}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Champion loading-screen art with a gold border and the name underneath (the "hero picker" look). */
+export function ChampionLoadingArt({ name, className = "" }: { name: string; className?: string }) {
+  const art = getChampionArt(name);
+  return (
+    <span className={`flex flex-col ${className}`}>
+      <span className="relative block aspect-[308/400] w-full overflow-hidden border border-amber-300/80 bg-[#0a1424]">
+        {art ? (
+          <Image alt={`${name} loading screen art`} className="object-cover object-top" fill sizes="80px" src={art.loading} />
+        ) : (
+          <span className="flex h-full items-center justify-center text-[9px] text-slate-400">No art</span>
+        )}
+      </span>
+      <span className="mt-1 truncate font-[family-name:var(--font-cinzel),Georgia,serif] text-[10px] uppercase tracking-[0.12em] text-amber-200" title={name}>
+        {name}
+      </span>
+    </span>
+  );
+}
+
+export function LaneIcon({ role, size = 14 }: { role: string; size?: number }) {
+  const src = LANE_ICONS[role];
+  if (!src) return null;
+  return <Image alt="" aria-hidden="true" className="inline-block" height={size} src={src} width={size} />;
+}
+
+/**
+ * Draft-board player card: player photo, vertical name, picked champion's loading art.
+ * The frame image carries the "PICKED" badge, so an open slot covers it with a pick button.
+ */
+export function PlayerCard({
+  playerName,
+  role,
+  championName,
+  igl = false,
+  canPick,
+  onPick,
+}: {
+  playerName: string | null;
+  role: string;
+  championName: string | null;
+  igl?: boolean;
+  canPick: boolean;
+  onPick: () => void;
+}) {
+  const displayName = playerName ?? role;
+  return (
+    <article
+      aria-label={`${role}: ${playerName ?? "player unknown"}, ${championName ? `picked ${championName}` : "no pick yet"}`}
+      className="relative aspect-[162/278] w-full min-w-0 overflow-hidden"
+    >
+      {/* Photo and art sit inside the frame's inner edge. */}
+      <div className="absolute inset-[5%_6%_4%_6%] overflow-hidden bg-gradient-to-b from-[#121f33] to-[#050b15]">
+        <Image
+          alt={`${displayName} (test photo)`}
+          className="object-cover object-top"
+          fill
+          sizes="170px"
+          src={TEST_PLAYER_PORTRAIT}
+          style={{ objectPosition: "70% 0%" }}
+        />
+        <div className="absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-[#050b15]/80 to-transparent" />
+        <p
+          className="absolute left-[6%] top-[4%] max-h-[56%] truncate font-[family-name:var(--font-cinzel),Georgia,serif] text-[clamp(11px,1.15vw,18px)] font-bold uppercase leading-none tracking-wide text-white [writing-mode:vertical-rl]"
+          title={displayName}
+        >
+          {displayName}
+        </p>
+        <p className="absolute left-[19%] top-[4%] flex max-h-[40%] items-center gap-1 truncate text-[8px] text-slate-300 [writing-mode:vertical-rl]">
+          {role}
+        </p>
+        <div className="absolute bottom-[17%] left-[5%] w-[34%]">
+          {championName ? (
+            <ChampionLoadingArt name={championName} />
+          ) : (
+            <span className="flex aspect-[308/400] w-full items-center justify-center border border-dashed border-slate-500/70 bg-black/40">
+              <LaneIcon role={role} size={18} />
+            </span>
+          )}
+        </div>
+      </div>
+      <Image
+        alt=""
+        aria-hidden="true"
+        className="pointer-events-none select-none"
+        fill
+        sizes="170px"
+        src={igl ? FRAME_ASSETS.playerCardIgl : FRAME_ASSETS.playerCard}
+      />
+      {!championName && (
+        <button
+          aria-label={`Choose ${role} pick`}
+          className="absolute bottom-[6.5%] right-[6%] w-[40%] border border-teal-300/70 bg-[#050b15] py-[3%] text-[clamp(8px,0.7vw,11px)] font-semibold uppercase tracking-wider text-teal-100 transition hover:bg-teal-900 disabled:cursor-not-allowed disabled:text-slate-500 focus-visible:outline-2 focus-visible:outline-teal-300"
+          disabled={!canPick}
+          onClick={onPick}
+          type="button"
+        >
+          Pick
+        </button>
+      )}
+    </article>
+  );
+}

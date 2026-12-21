@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 
+import { ChampionSquare } from "@/features/champion-assets/ChampionArt";
 import type { ChampionCatalogItem } from "@/services/api";
 
 type ChampionPickerProps = {
@@ -100,22 +101,7 @@ export default function ChampionPicker({
                     onClick={() => onSelect(champion)}
                     type="button"
                   >
-                    {champion.portrait_url ? (
-                      <span
-                        aria-label={`${champion.name} portrait`}
-                        className="h-10 w-10 shrink-0 rounded border border-teal-300/60 bg-cover bg-center"
-                        role="img"
-                        style={{ backgroundImage: `url("${champion.portrait_url}")` }}
-                      />
-                    ) : (
-                      <span
-                        aria-label="Portrait unavailable"
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded border border-slate-600 bg-slate-800 text-[10px] font-bold text-slate-400"
-                        role="img"
-                      >
-                        GRID
-                      </span>
-                    )}
+                    <ChampionSquare fallbackUrl={champion.portrait_url} name={champion.name} size={40} />
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-medium text-slate-100">
                         {champion.name}
