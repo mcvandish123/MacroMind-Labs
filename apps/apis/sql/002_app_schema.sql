@@ -16,6 +16,9 @@ create table if not exists app.series (
     updated_at   timestamptz not null default now()
 );
 
+-- Persist the Series Planner's main draft and independent scenarios.
+alter table app.series add column if not exists planner_draft jsonb;
+
 create table if not exists app.scenarios (
     id           bigint generated always as identity primary key,
     series_id    bigint not null references app.series on delete cascade,

@@ -5,6 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
 from api.core.config import settings
+from api.schemas.planner import PlannerDraft
 from api.schemas.series import (
     MapLayout,
     PlannerHandoff,
@@ -18,6 +19,7 @@ from api.schemas.series import (
     SeriesSetupCreate,
     SeriesUpdate,
 )
+from api.services.draft_rules import DraftRuleError, validate_snapshot
 from api.services.series_map_simulation import map_layout, run_scenario
 from api.services.series_store import (
     ScenarioLimitError,
@@ -105,6 +107,32 @@ def delete_series(series_id: int) -> Response:
     except SeriesNotFoundError:
         raise _series_not_found() from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/{series_id}/draft", response_model=PlannerDraft | None)
+def get_planner_draft(series_id: int) -> PlannerDraft | None:
+    try:
+        return store.get_planner_draft(series_id)
+    except SeriesNotFoundError:
+        raise _series_not_found() from None
+
+
+@router.put("/{series_id}/draft", response_model=PlannerDraft)
+def save_planner_draft(series_id: int, body: PlannerDraft) -> PlannerDraft:
+    series = _get_series(series_id)
+    for snapshot in (body.main, body.scenario_a, body.scenario_b, body.scenario_c):
+        if snapshot is not None:
+            try:
+                validate_snapshot(series.planner_config(), snapshot)
+            except DraftRuleError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=error.message,
+                ) from None
+    try:
+        return store.save_planner_draft(series_id, body)
+    except SeriesNotFoundError:
+        raise _series_not_found() from None
 
 
 # --- Map scenarios ------------------------------------------------------------

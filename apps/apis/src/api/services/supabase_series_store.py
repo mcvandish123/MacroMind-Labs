@@ -12,6 +12,7 @@ from fastapi import HTTPException, status
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from api.schemas.planner import PlannerDraft
 from api.schemas.series import (
     Scenario,
     ScenarioCreate,
@@ -88,6 +89,34 @@ class SupabaseSeriesStore:
         with self._connect() as conn:
             if not conn.execute("delete from app.series where id = %s", [series_id]).rowcount:
                 raise SeriesNotFoundError
+
+    def get_planner_draft(self, series_id: int) -> PlannerDraft | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "select planner_draft from app.series where id = %s", [series_id]
+            ).fetchone()
+            if row is None:
+                raise SeriesNotFoundError
+            planner_draft = row["planner_draft"]
+            return PlannerDraft.model_validate(planner_draft) if planner_draft is not None else None
+
+    def save_planner_draft(self, series_id: int, draft: PlannerDraft) -> PlannerDraft:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                update app.series
+                set planner_draft = %(draft)s, updated_at = now()
+                where id = %(series_id)s
+                returning planner_draft
+                """,
+                {
+                    "draft": Jsonb(draft.model_dump(mode="json")),
+                    "series_id": series_id,
+                },
+            ).fetchone()
+            if row is None:
+                raise SeriesNotFoundError
+            return PlannerDraft.model_validate(row["planner_draft"])
 
     # --- scenarios ----------------------------------------------------------
 
