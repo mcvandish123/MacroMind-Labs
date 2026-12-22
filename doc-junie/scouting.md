@@ -49,3 +49,13 @@
 - **Result:** The summary API tests passed (4 tests), the full backend suite passed (80 tests), `ruff check .` passed, `npm run lint` passed, and the two frontend Node test files passed (4 tests total). The Next.js production bundle compiled, but its TypeScript stage remains blocked by the existing empty `planner`, `practice`, `series/new`, and `stage` route files. The IDE build reported success with limited diagnostics. Summaries remain browser-local because a compatible configured Supabase persistence service is unavailable; no schema or migration was added. No browser-based interaction run was performed.
 - **Time saved:** Not measured.
 - **PR:** Pending.
+
+### 2026-12-22 · Lucas Brandon Santos · Series-aware Scout Report and matchup confidence
+
+- **Tool:** Junie in PyCharm; PowerShell.
+- **Asked:** Connect Scout Report to the Series Planner, use the local GRID history more fully for confidence, and document the completed scouting work.
+- **Produced:** `GET /scouting/matchup` with context, overall and recent sample confidence, Wilson rate intervals, and head-to-head; a series-aware Scout Report; official game cards sourced from the saved Planner draft; coach notes kept local by series/game.
+- **Changed:** Updated the scouting schemas, service, router and tests; added series loading, shared GRID team selection, summary cards and `ConfidenceBadge`; revised `summary-store.ts`, its tests and this contract README. Removed the superseded summary-confidence module and test.
+- **Result:** Backend pytest passed (144 tests) and Ruff passed. Frontend Node tests passed (10 tests) and `npm run lint` passed. The production bundle compiled, but the TypeScript stage remains blocked by the existing empty `planner`, `practice`, `series/new`, and `stage` route modules. The local GRID smoke check returned Cloud9 Kia (47351) overall `high`, n=137, and 29 Cloud9–FlyQuest games (16–13); the response status is partial because the feed contains incomplete/unusable sessions. The new GRID-ID columns are in the SQL migration but were not applied or verified against live Supabase. Vercel does not include the local GRID files, so file-based scouting can be unavailable there. No browser interaction run was performed.
+- **Time saved:** Not measured.
+- **PR:** Pending.

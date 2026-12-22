@@ -86,11 +86,13 @@ def make_series(
 class FakeProvider:
     def __init__(self, series: list[ScoutingSeriesData]):
         self.series = {item.series_id: item for item in series}
+        self.load_calls: list[str] = []
 
     def list_series_ids(self) -> list[str]:
         return sorted(self.series)
 
     def load_series(self, series_id: str) -> ScoutingSeriesData:
+        self.load_calls.append(series_id)
         return self.series[series_id]
 
     def invalidate(self, series_id: str | None = None) -> None:
@@ -112,7 +114,9 @@ def test_counts_rates_and_denominators_exclude_incomplete_drafts() -> None:
     pick = next(item for item in report.picks if item.champion_id == "shared-pick")
     ban = next(item for item in report.bans if item.champion_id == "priority-ban")
     assert (pick.count, pick.denominator, pick.rate) == (1, 2, 0.5)
+    assert 0 <= pick.rate_low <= pick.rate <= pick.rate_high <= 1
     assert (ban.count, ban.denominator, ban.rate) == (2, 2, 1.0)
+    assert 0 <= ban.rate_low <= ban.rate <= ban.rate_high <= 1
     assert report.status == "partial"
 
 
@@ -245,6 +249,118 @@ def test_scouting_endpoint_validates_filters_and_returns_report(monkeypatch: pyt
     assert invalid_side.status_code == 422
     assert invalid_game_number.status_code == 422
     assert invalid_score.status_code == 422
+
+
+def test_matchup_returns_context_overall_recent_and_head_to_head_once_loaded() -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    series = []
+    for index in range(7):
+        series_id = f"matchup-series-{index}"
+        started_at = start - timedelta(days=200) if index == 0 else start + timedelta(days=index)
+        game = make_game(
+            1,
+            series_id=series_id,
+            winner=TEAM_ID if index < 4 else OPPONENT_ID,
+            pick="frequent-pick" if index < 3 else "other-pick",
+            started_at=started_at,
+        )
+        series.append(make_series([game], series_id=series_id))
+    provider = FakeProvider(series)
+
+    matchup = ScoutingStatsService(provider).get_matchup(
+        TEAM_ID,
+        OPPONENT_ID,
+        game_number=1,
+        team_a_side="blue",
+    )
+
+    assert matchup.status == "available"
+    assert matchup.team_a.context.confidence.sample_size == 7
+    assert matchup.team_b.context.confidence.sample_size == 7
+    assert matchup.team_a.side == "blue"
+    assert matchup.team_b.side == "red"
+    assert matchup.team_a.overall.confidence.sample_size == 7
+    assert matchup.team_a.recent_confidence.sample_size == 6
+    frequent_pick = next(
+        item for item in matchup.team_a.context.picks if item.champion_id == "frequent-pick"
+    )
+    assert frequent_pick.count == 3
+    assert 0 <= frequent_pick.rate_low <= frequent_pick.rate <= frequent_pick.rate_high <= 1
+    assert (matchup.head_to_head.games, matchup.head_to_head.team_a_wins) == (7, 4)
+    assert matchup.head_to_head.team_b_wins == 3
+    assert matchup.matchup_confidence.sample_size == 7
+    assert provider.load_calls == [f"matchup-series-{index}" for index in range(7)]
+
+
+def test_matchup_falls_back_to_overall_when_context_has_fewer_than_five_games() -> None:
+    series = [
+        make_series(
+            [make_game(1, series_id=f"fallback-series-{index}")],
+            series_id=f"fallback-series-{index}",
+        )
+        for index in range(5)
+    ]
+    series.append(
+        make_series(
+            [make_game(3, series_id="fallback-context-series")],
+            series_id="fallback-context-series",
+        )
+    )
+
+    matchup = ScoutingStatsService(FakeProvider(series)).get_matchup(
+        TEAM_ID,
+        OPPONENT_ID,
+        game_number=3,
+        team_a_side="blue",
+    )
+
+    assert matchup.team_a.context.confidence.sample_size == 1
+    assert matchup.team_a.context_fallback is True
+    assert matchup.team_a.overall.confidence.sample_size == 6
+    assert matchup.matchup_confidence.sample_size == 6
+
+
+def test_matchup_unknown_team_returns_empty_sample_confidence() -> None:
+    service = ScoutingStatsService(FakeProvider([make_series([make_game(1)])]))
+
+    matchup = service.get_matchup("unknown-grid-id", OPPONENT_ID)
+
+    assert matchup.status == "empty"
+    assert matchup.team_a.context.confidence.tier == "insufficient_data"
+    assert matchup.team_a.context.confidence.sample_size == 0
+    assert matchup.matchup_confidence.tier == "insufficient_data"
+
+
+def test_matchup_endpoint_validates_ids_and_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    service = ScoutingStatsService(FakeProvider([make_series([make_game(1)])]))
+    monkeypatch.setitem(app.dependency_overrides, get_scouting_stats_service, lambda: service)
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/scouting/matchup",
+            params={
+                "team_a_id": TEAM_ID,
+                "team_b_id": OPPONENT_ID,
+                "game_number": 1,
+                "team_a_side": "blue",
+            },
+        )
+        missing_team = client.get("/scouting/matchup", params={"team_a_id": TEAM_ID})
+        blank_team = client.get(
+            "/scouting/matchup",
+            params={"team_a_id": TEAM_ID, "team_b_id": "  "},
+        )
+        invalid_side = client.get(
+            "/scouting/matchup",
+            params={"team_a_id": TEAM_ID, "team_b_id": OPPONENT_ID, "team_a_side": "purple"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["head_to_head"]["games"] == 1
+    assert "rate_low" in response.json()["team_a"]["context"]["picks"][0]
+    assert missing_team.status_code == 422
+    assert blank_team.status_code == 422
+    assert invalid_side.status_code == 422
 
 
 def test_team_directory_aggregates_teams_and_marks_partial_feed_coverage() -> None:

@@ -83,7 +83,36 @@ class SeriesStore:
                 **body.model_dump(exclude_unset=True),
             }
             settings = SeriesSetupCreate.model_validate(merged)
-            updated = current.model_copy(update={**settings.model_dump(), "updated_at": _now()})
+            updated = current.model_copy(
+                update={
+                    **settings.model_dump(),
+                    "team_a_grid_id": (
+                        None if current.blue_team != settings.blue_team else current.team_a_grid_id
+                    ),
+                    "team_b_grid_id": (
+                        None if current.red_team != settings.red_team else current.team_b_grid_id
+                    ),
+                    "updated_at": _now(),
+                }
+            )
+            self._series[series_id] = updated
+            return self._with_count(updated)
+
+    def set_grid_teams(
+        self,
+        series_id: int,
+        team_a_grid_id: str | None,
+        team_b_grid_id: str | None,
+    ) -> Series:
+        with self._lock:
+            current = self._require_series(series_id)
+            updated = current.model_copy(
+                update={
+                    "team_a_grid_id": team_a_grid_id,
+                    "team_b_grid_id": team_b_grid_id,
+                    "updated_at": _now(),
+                }
+            )
             self._series[series_id] = updated
             return self._with_count(updated)
 

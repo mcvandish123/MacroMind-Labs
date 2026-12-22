@@ -139,3 +139,13 @@
 - **Result:** 110 backend tests and ruff pass. The new column was added to the live Supabase, and saving, loading and refusing an illegal draft worked there with a temporary series that was then deleted. The 8 saved series did not change.
 - **Time saved:** Not measured
 - **PR:** Pending (feature/planner-draft-saving)
+
+### 2026-12-22 · Lucas Brandon Santos · Shared scouting and persistent Planner drafts
+
+- **Tool:** Junie in PyCharm; PowerShell.
+- **Asked:** Connect the Planner and Scout Report using the same GRID team IDs, persist and restore Planner drafts, and show live scouting insights while drafting.
+- **Produced:** Series-level `team_a_grid_id`/`team_b_grid_id`, Planner `GET`/`PUT /series/{id}/draft` wiring, automatic name matching, and an insights panel with context/overall/recent confidence, Wilson intervals, availability, and head-to-head.
+- **Changed:** Updated both series stores, their API and SQL schema, Planner API types/state and `PlannerBoard.tsx`; lifted team selection into the Planner and added series-aware navigation. Removed browser-local completed-summary writes in favor of the saved main draft.
+- **Result:** Backend pytest passed (144 tests) and Ruff passed. Frontend Node tests passed (10 tests) and `npm run lint` passed. The production bundle compiled, but TypeScript checking remains blocked by the existing empty `planner`, `practice`, `series/new`, and `stage` route modules. The live GRID smoke call returned Cloud9 Kia overall `high`, n=137, and 29 Cloud9–FlyQuest games (16–13). The two new GRID-ID columns are present in the SQL file but the live Supabase migration was not applied or verified. The Vercel deployment does not package the local GRID files, so the insights panel may show unavailable there. No browser interaction run was performed.
+- **Time saved:** Not measured
+- **PR:** Pending.

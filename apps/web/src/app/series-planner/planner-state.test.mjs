@@ -7,6 +7,7 @@ import {
   getPoolWarning,
   isCurrentDraftActionResponse,
   matchGridTeam,
+  restorePlannerSnapshot,
 } from "./planner-state.ts";
 
 function createMainSnapshot() {
@@ -84,6 +85,36 @@ test("typed team names match one GRID team or none", () => {
   assert.equal(matchGridTeam("karmine corp", teams)?.name, "Karmine Corp");
   assert.equal(matchGridTeam("Team", teams), undefined);
   assert.equal(matchGridTeam("", teams), undefined);
+});
+
+test("GRID matching accepts nullable team names", () => {
+  const teams = [
+    { team_id: "missing-name", name: null },
+    { team_id: "cloud9", name: "Cloud9 Kia" },
+  ];
+
+  assert.equal(matchGridTeam("cloud9", teams)?.team_id, "cloud9");
+  assert.equal(matchGridTeam("unknown", teams), undefined);
+});
+
+test("restoring a backend snapshot rebuilds its score from completed games", () => {
+  const restored = restorePlannerSnapshot({
+    draft: {
+      game_number: 3,
+      branch: "scenario_b",
+      actions: [{ kind: "ban", team_id: "team_a", champion_id: "champion-1" }],
+      team_sides: { team_a: "red", team_b: "blue" },
+    },
+    completed_games: [
+      { game_number: 1, winner: "team_a", actions: [], team_sides: null },
+      { game_number: 2, winner: "team_b", actions: [], team_sides: null },
+      { game_number: 3, winner: "team_a", actions: [], team_sides: null },
+    ],
+  });
+
+  assert.deepEqual(restored.score, { team_a: 2, team_b: 1 });
+  assert.equal(restored.draft.branch, "scenario_b");
+  assert.equal(restored.completedGames.length, 3);
 });
 
 test("pool warnings count comfort champions against the games still to play", () => {

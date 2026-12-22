@@ -1,6 +1,8 @@
 import type {
   ScoutingConfidence,
   ScoutingConfidenceTier,
+  ScoutingMatchup,
+  ScoutingMatchupRequest,
   ScoutingReportRequestFilters,
   ScoutingReportResponse,
   ScoutingTeamsResponse,
@@ -9,6 +11,9 @@ import type {
 export type {
   ChampionObservation,
   FearlessFallbackAnalysis,
+  HeadToHead,
+  MatchupTeamInsights,
+  MatchupTeamSlice,
   RecentChanges,
   RecentChampionChange,
   RecentChangesStatus,
@@ -16,6 +21,8 @@ export type {
   ScoutingConfidenceTier,
   ScoutingCoverage,
   ScoutingDataStatus,
+  ScoutingMatchup,
+  ScoutingMatchupRequest,
   ScoutingReportFilters,
   ScoutingReportRequestFilters,
   ScoutingReportResponse,
@@ -33,9 +40,11 @@ export type Series = {
   red_team: string;
   best_of: 3 | 5;
   fearless: boolean;
+  team_a_grid_id: string | null;
+  team_b_grid_id: string | null;
 };
 
-export type SeriesConfig = Omit<Series, "id">;
+export type SeriesConfig = Omit<Series, "id" | "team_a_grid_id" | "team_b_grid_id">;
 
 export type SeriesCreate = Omit<SeriesConfig, "fearless"> & { fearless?: boolean };
 
@@ -93,6 +102,23 @@ export type CompletedGame = {
   winner: TeamId;
   actions: DraftAction[];
   team_sides: TeamSideAssignments | null;
+};
+
+export type PlannerDraftSnapshot = {
+  completed_games: CompletedGame[];
+  draft: DraftState;
+};
+
+export type PlannerDraft = {
+  main: PlannerDraftSnapshot;
+  scenario_a: PlannerDraftSnapshot | null;
+  scenario_b: PlannerDraftSnapshot | null;
+  scenario_c: PlannerDraftSnapshot | null;
+};
+
+export type SeriesGridTeams = {
+  team_a_grid_id: string | null;
+  team_b_grid_id: string | null;
 };
 
 export type SeriesScore = Record<TeamId, number>;
@@ -287,6 +313,11 @@ export const api = {
   createSeries: (body: SeriesCreate) =>
     request<Series>("/series", { method: "POST", body: JSON.stringify(body) }),
   getSeries: (id: number) => request<Series>(`/series/${id}`),
+  getPlannerDraft: (seriesId: number) => request<PlannerDraft | null>(`/series/${seriesId}/draft`),
+  savePlannerDraft: (seriesId: number, body: PlannerDraft) =>
+    request<PlannerDraft>(`/series/${seriesId}/draft`, { method: "PUT", body: JSON.stringify(body) }),
+  setSeriesGridTeams: (seriesId: number, body: SeriesGridTeams) =>
+    request<Series>(`/series/${seriesId}/grid-teams`, { method: "PUT", body: JSON.stringify(body) }),
   // Series Setup
   createSeriesSetup: (body: SeriesSetupCreate) =>
     request<SeriesSetup>("/series", { method: "POST", body: JSON.stringify(body) }),
@@ -322,6 +353,15 @@ export const api = {
     if (filters.game_number !== undefined) params.set("game_number", String(filters.game_number));
     if (filters.score_before) params.set("score_before", filters.score_before);
     return request<ScoutingReportResponse>(`/scouting/report?${params.toString()}`);
+  },
+  getScoutingMatchup: (filters: ScoutingMatchupRequest) => {
+    const params = new URLSearchParams({
+      team_a_id: filters.team_a_id,
+      team_b_id: filters.team_b_id,
+    });
+    if (filters.game_number !== undefined) params.set("game_number", String(filters.game_number));
+    if (filters.team_a_side) params.set("team_a_side", filters.team_a_side);
+    return request<ScoutingMatchup>(`/scouting/matchup?${params.toString()}`);
   },
   normalizeScoutingSummary: (body: ScoutingSummaryNormalizeRequest) =>
     request<ScoutingGameSummary>("/scouting/summaries/normalize", {

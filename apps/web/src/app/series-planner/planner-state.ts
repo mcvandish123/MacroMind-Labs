@@ -3,7 +3,7 @@ import type {
   DraftAction,
   DraftBranch,
   DraftState,
-  GridTeam,
+  PlannerDraftSnapshot,
   PlayerPool,
   Series,
   SeriesScore,
@@ -38,6 +38,27 @@ export function createInitialSnapshot(): PlannerSnapshot {
     draft: createEmptyDraft(1),
     completedGames: [],
     score: { team_a: 0, team_b: 0 },
+  };
+}
+
+export function restorePlannerSnapshot(snapshot: PlannerDraftSnapshot): PlannerSnapshot {
+  const completedGames = snapshot.completed_games.map((game) => ({
+    ...game,
+    actions: game.actions.map((action) => ({ ...action })),
+    team_sides: game.team_sides ? { ...game.team_sides } : null,
+  }));
+  const score = completedGames.reduce<SeriesScore>(
+    (current, game) => ({ ...current, [game.winner]: current[game.winner] + 1 }),
+    { team_a: 0, team_b: 0 },
+  );
+  return {
+    draft: {
+      ...snapshot.draft,
+      actions: snapshot.draft.actions.map((action) => ({ ...action })),
+      team_sides: snapshot.draft.team_sides ? { ...snapshot.draft.team_sides } : null,
+    },
+    completedGames,
+    score,
   };
 }
 
@@ -110,12 +131,15 @@ export function getRolePick(draft: DraftState, teamId: TeamId, role: DraftRole):
 }
 
 /** Series team names are typed by hand: "Cloud9" should find GRID's "Cloud9 Kia", but only if nothing else fits. */
-export function matchGridTeam(name: string, teams: GridTeam[]): GridTeam | undefined {
+export function matchGridTeam(
+  name: string,
+  teams: { team_id: string; name: string | null }[],
+): { team_id: string; name: string | null } | undefined {
   const wanted = name.trim().toLocaleLowerCase();
   if (!wanted) return undefined;
-  const exact = teams.find((team) => team.name.toLocaleLowerCase() === wanted);
+  const exact = teams.find((team) => team.name?.toLocaleLowerCase() === wanted);
   if (exact) return exact;
-  const partial = teams.filter((team) => team.name.toLocaleLowerCase().startsWith(wanted));
+  const partial = teams.filter((team) => team.name?.toLocaleLowerCase().startsWith(wanted));
   return partial.length === 1 ? partial[0] : undefined;
 }
 

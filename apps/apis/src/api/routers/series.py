@@ -16,6 +16,7 @@ from api.schemas.series import (
     ScenarioRunResult,
     ScenarioSave,
     Series,
+    SeriesGridTeams,
     SeriesSetupCreate,
     SeriesUpdate,
 )
@@ -98,6 +99,18 @@ def update_series(series_id: int, body: SeriesUpdate) -> Series:
         raise RequestValidationError(
             error.errors(include_url=False, include_context=False)
         ) from None
+
+
+@router.put("/{series_id}/grid-teams", response_model=Series)
+def set_series_grid_teams(series_id: int, body: SeriesGridTeams) -> Series:
+    try:
+        return store.set_grid_teams(
+            series_id,
+            body.team_a_grid_id,
+            body.team_b_grid_id,
+        )
+    except SeriesNotFoundError:
+        raise _series_not_found() from None
 
 
 @router.delete("/{series_id}", status_code=status.HTTP_204_NO_CONTENT)

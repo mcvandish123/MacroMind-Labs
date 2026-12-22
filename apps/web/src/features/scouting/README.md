@@ -25,7 +25,7 @@ The response contains:
 
 - `status`: `available`, `partial`, `unavailable`, or `empty`.
 - `filters`: the applied filter values.
-- `picks` and `bans`: champion IDs, optional feed-provided names, count, denominator, rate, sample size, and confidence tier. Results are ordered by count descending.
+- `picks` and `bans`: champion IDs, optional feed-provided names, count, denominator, rate, 95% Wilson `rate_low`/`rate_high`, sample size, and confidence tier. Results are ordered by count descending.
 - `samples`: team-games considered, filter-matched team-games, and pick/ban denominators.
 - `coverage`: indexed and valid series, unavailable/partial series, complete/partial/missing drafts, and missing date/side/pre-game-score counts.
 - `pick_confidence` and `ban_confidence`: sample-size tiers plus methodology text.
@@ -41,22 +41,39 @@ Pre-game scores are calculated only from earlier numbered games in the same seri
 
 Recent comparisons use the latest 10 dated, complete, filter-matched team-games and the immediately preceding 10. Both period sizes are returned; champion changes are withheld unless each period contains at least 5 eligible games. A missing date makes that game ineligible for this comparison.
 
+## Matchup confidence
+
+`GET /scouting/matchup` returns both teams' pick/ban observations and sample confidence for the Planner and series-aware Scout Report.
+
+```text
+GET /scouting/matchup?team_a_id=<grid-team-id>&team_b_id=<grid-team-id>&game_number=3&team_a_side=red
+```
+
+- Both GRID team IDs are required and must be non-empty. `game_number` and `team_a_side` are optional; Team B is filtered to the opposite side when a side is provided.
+- Each team includes a `context` slice filtered by game number and side, an `overall` slice, `recent_confidence`, and `context_fallback`. A context sample with fewer than 5 complete drafts falls back to the overall slice in the UI.
+- Each slice returns its matched team-game count and up to 10 pick and ban observations. Each observation has `count`, `denominator`, `rate`, and `rate_low`/`rate_high` for a 95% Wilson score interval.
+- Recent confidence counts complete, dated drafts within 180 days of the latest dated game in the indexed valid GRID dataset.
+- `head_to_head` includes games between the two IDs with known winners and the win counts; its confidence tier describes that game count.
+- `matchup_confidence` is the lower sample-size tier of the slices actually shown, using overall for a team whose context falls back.
+
+Confidence thresholds are unchanged: fewer than 5 eligible complete drafts is `insufficient_data`, 5–19 is `low`, 20–49 is `medium`, and 50+ is `high`. These are sample-size labels, not probabilities or calibrated statistical certainty. A champion rate is the number of complete team-games containing that champion divided by the complete team-game denominator; the Wilson interval represents uncertainty around that observed rate, not match outcome.
+
+## Shared series teams
+
+Each series may store `team_a_grid_id` and `team_b_grid_id`, set with `PUT /series/{id}/grid-teams`. Planner pools and Scout Report use those same IDs. If a side has no saved ID, the Planner matches the setup name with `matchGridTeam` and saves the match; changing that side's team name clears its saved ID. The two IDs must differ. Deployments must apply the idempotent column additions in `apps/apis/sql/002_app_schema.sql`; without them, the Planner can continue with local name matching but cannot persist the selection.
+
 ## Official completed-game summaries
 
-The Planner sends a summary to `POST /scouting/summaries/normalize` only after the backend accepts `POST /planner/complete-game` and only for the `main` branch. The request contains `series_id`, `branch`, `completed_game`, the post-game `score`, and `confidence`. The endpoint is stateless: it validates a positive series ID, a complete draft (five picks and five bans per team), a score total matching the game number, and confidence tiers matching the documented sample thresholds, then returns a normalized summary. Non-main branches and invalid completion data receive HTTP 422.
+The Scout Report reads official summaries from `GET /series/{id}/draft` → `main.completed_games`. What-If scenarios are intentionally excluded. Each card shows the game number, winner, running score, both teams' picks and bans, and situational confidence from `/scouting/matchup` for that game's number and Team A side. The Refresh button and window-focus refresh reload the saved draft so teammates can see new completions.
 
-The Planner upserts accepted summaries in browser `localStorage` under `macromind.scouting.game-summaries.v1`, keyed by `(series_id, game_number)`. Repeated completions replace the same summary without losing coach notes; notes are editable up to 5,000 characters. Cards are collapsed by default and ordered by series ID and game number. If the normalizer is unavailable, the Planner falls back to the already validated official completion response and shows that fallback in its status message. What-If drafts never enter this path.
-
-Confidence on a completion summary uses the smallest pick or ban sample across both Planner teams, matched to GRID teams only when each name resolves uniquely. Ambiguous, unmatched, empty, unavailable, or failed historical reports produce `insufficient_data` with sample size zero; these labels describe sample sizes, not calibrated certainty.
-
-This temporary store is browser-local: it survives reloads on the same browser and origin, but is neither server-durable nor shared across devices. The current backend has no configured Supabase connection or compatible persistence service, so no database schema or migration was added. Replace the storage adapter when an approved shared persistence integration is available.
+Coach notes remain browser-local under a notes-only storage key, `macromind.scouting.summary-notes.v1`, keyed by `(series_id, game_number)` and limited to 5,000 characters. The existing `POST /scouting/summaries/normalize` endpoint remains for compatibility, but the Planner no longer calls it or stores summary cards in localStorage.
 
 ## Data and integration boundary
 
-The API reads the configured local GRID data through the replaceable provider and caches normalized series results in memory. It does not write GRID-derived data to disk or use Supabase. Call the provider's `invalidate()` method after changing feed files so the next report reloads them.
+The scouting API reads the configured local GRID data through the replaceable provider and caches normalized series results in memory. It does not write GRID-derived data to disk or send it to third parties. Call the provider's `invalidate()` method after changing feed files so the next report reloads them. The file-based source is not deployed with the Vercel app, so scouting endpoints and the Planner panel may report unavailable there; moving the source to Supabase GRID tables is a follow-up.
 
-The report contract can be consumed by the Scout Report and Series Planner without Planner-specific transformations: request one report per GRID team ID and use the returned filters, observations, coverage, confidence, and methodology together. The Planner integration uses its successful main-branch completion response and never sends What-If drafts to the summary normalizer.
+The Planner reads/writes main and scenario drafts through `GET`/`PUT /series/{id}/draft`. Only accepted main-branch completions become official summary cards; summaries are not stored separately. A series-aware Scout Report opened with `?seriesId=<id>` loads the shared GRID IDs and draft, while manual selection remains available when the series is absent or cannot be loaded.
 
 ## Visual reference status
 
-The supplied desktop frames show paired team comparisons and a Game Summaries right-side state. The report places the summary panel beside the two scouting panels at wide viewports and stacks it in document flow on narrow screens. Each summary is a keyboard-operable collapsed disclosure with an editable notes field. No browser-based viewport or interaction run was performed for this milestone.
+The supplied desktop frames show paired team comparisons and a Game Summaries right-side state. The report places the summary panel beside the two scouting panels at wide viewports and stacks it in document flow on narrow screens. Each summary is a keyboard-operable collapsed disclosure with an editable notes field. No browser-based viewport or interaction run was performed for this implementation.

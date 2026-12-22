@@ -1,11 +1,15 @@
 """Series Setup API tests. All teams and map plans here are made up."""
 
+from datetime import UTC, datetime
+
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 
 from api.main import app
 from api.schemas.planner import PlannerDraft
+from api.schemas.series import SeriesUpdate
 from api.services.series_store import MAX_SCENARIOS_PER_SERIES, store
 from api.services.supabase_series_store import SupabaseSeriesStore
 
@@ -103,6 +107,39 @@ class _FakeSupabaseConnection:
         return _FakeCursor({"planner_draft": self.saved_draft})
 
 
+class _FakeUnmigratedSeriesConnection:
+    def __init__(self):
+        now = datetime.now(UTC)
+        self.row = {
+            "id": 42,
+            "blue_team": "Alpha",
+            "red_team": "Bravo",
+            "best_of": 3,
+            "fearless": True,
+            "team_a_style": "balanced",
+            "team_b_style": "balanced",
+            "created_at": now,
+            "updated_at": now,
+            "scenario_count": 0,
+        }
+
+    def execute(self, query, params=None):
+        if "information_schema.columns" in query:
+            return _FakeCursor({"available": False})
+        if query.lstrip().startswith("select s.*"):
+            return _FakeCursor(self.row)
+        if query.lstrip().startswith("update app.series"):
+            self.row.update(
+                {
+                    key: value
+                    for key, value in params.items()
+                    if key in {"blue_team", "red_team", "best_of", "fearless", "team_a_style", "team_b_style"}
+                }
+            )
+            return _FakeCursor(self.row)
+        raise AssertionError(f"Unexpected SQL: {query}")
+
+
 class _FakeConnectionContext:
     def __init__(self, connection):
         self.connection = connection
@@ -194,6 +231,43 @@ def test_missing_series_returns_404_everywhere():
     assert client.get("/series/999/planner-handoff").status_code == 404
     assert client.get("/series/999/draft").status_code == 404
     assert client.put("/series/999/draft", json=planner_body()).status_code == 404
+    assert client.put("/series/999/grid-teams", json={}).status_code == 404
+
+
+def test_grid_team_ids_are_saved_cleared_on_rename_and_validated():
+    series = make_series()
+    url = f"/series/{series['id']}/grid-teams"
+
+    saved = client.put(
+        url,
+        json={"team_a_grid_id": " grid-a ", "team_b_grid_id": "grid-b"},
+    )
+
+    assert saved.status_code == 200
+    assert saved.json()["team_a_grid_id"] == "grid-a"
+    assert saved.json()["team_b_grid_id"] == "grid-b"
+    assert client.get(f"/series/{series['id']}").json()["team_a_grid_id"] == "grid-a"
+
+    duplicate = client.put(
+        url,
+        json={"team_a_grid_id": "same-grid-id", "team_b_grid_id": "same-grid-id"},
+    )
+    assert duplicate.status_code == 422
+
+    blank = client.put(url, json={"team_a_grid_id": "  ", "team_b_grid_id": "grid-b"})
+    assert blank.status_code == 200
+    assert blank.json()["team_a_grid_id"] is None
+    assert blank.json()["team_b_grid_id"] == "grid-b"
+
+    client.put(url, json={"team_a_grid_id": "grid-a", "team_b_grid_id": "grid-b"})
+    renamed_a = client.patch(f"/series/{series['id']}", json={"blue_team": "Alpha Prime"})
+    assert renamed_a.status_code == 200
+    assert renamed_a.json()["team_a_grid_id"] is None
+    assert renamed_a.json()["team_b_grid_id"] == "grid-b"
+
+    renamed_b = client.patch(f"/series/{series['id']}", json={"red_team": "Bravo Prime"})
+    assert renamed_b.status_code == 200
+    assert renamed_b.json()["team_b_grid_id"] is None
 
 
 def test_planner_draft_can_be_saved_and_loaded_with_a_scenario():
@@ -314,6 +388,23 @@ def test_supabase_planner_draft_uses_parameterized_jsonb(monkeypatch):
     assert isinstance(update_params["draft"], Jsonb)
     assert update_params["draft"].obj == draft.model_dump(mode="json")
     assert supabase_store.get_planner_draft(42) == draft
+
+
+def test_supabase_grid_team_migration_is_optional_for_setup_updates(monkeypatch):
+    connection = _FakeUnmigratedSeriesConnection()
+    supabase_store = SupabaseSeriesStore("unused")
+    monkeypatch.setattr(
+        supabase_store,
+        "_connect",
+        lambda: _FakeConnectionContext(connection),
+    )
+
+    updated = supabase_store.update_series(42, SeriesUpdate(blue_team="Alpha Prime"))
+
+    assert updated.blue_team == "Alpha Prime"
+    with pytest.raises(HTTPException) as error:
+        supabase_store.set_grid_teams(42, "grid-a", "grid-b")
+    assert error.value.status_code == 503
 
 
 def test_map_layout():

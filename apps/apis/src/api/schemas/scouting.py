@@ -120,8 +120,53 @@ class ChampionObservation(BaseModel):
     count: int = Field(ge=0)
     denominator: int = Field(ge=0)
     rate: float = Field(ge=0, le=1)
+    rate_low: float = Field(default=0, ge=0, le=1)
+    rate_high: float = Field(default=0, ge=0, le=1)
     sample_size: int = Field(ge=0)
     confidence: ScoutingConfidenceTier
+
+
+class MatchupTeamSlice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    picks: list[ChampionObservation] = Field(default_factory=list)
+    bans: list[ChampionObservation] = Field(default_factory=list)
+    confidence: ScoutingConfidence
+    filter_matched_team_games: int = Field(ge=0)
+
+
+class MatchupTeamInsights(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    team_id: str = Field(min_length=1)
+    team_name: str | None = None
+    side: ScoutingSide | None = None
+    context: MatchupTeamSlice
+    overall: MatchupTeamSlice
+    recent_confidence: ScoutingConfidence
+    context_fallback: bool
+
+
+class HeadToHead(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    games: int = Field(ge=0)
+    team_a_wins: int = Field(ge=0)
+    team_b_wins: int = Field(ge=0)
+    confidence: ScoutingConfidence
+
+
+class ScoutingMatchup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: ScoutingDataStatus
+    game_number: int | None = Field(default=None, ge=1)
+    team_a: MatchupTeamInsights
+    team_b: MatchupTeamInsights
+    head_to_head: HeadToHead
+    matchup_confidence: ScoutingConfidence
+    warnings: list[str] = Field(default_factory=list)
+    methodology: list[str] = Field(default_factory=list)
 
 
 class ScoutingSampleCounts(BaseModel):

@@ -20,6 +20,13 @@ export type ScoutingTeamsResponse = {
   message: string | null;
 };
 
+export type ScoutingMatchupRequest = {
+  team_a_id: string;
+  team_b_id: string;
+  game_number?: number;
+  team_a_side?: ScoutingSide;
+};
+
 export type ScoutingReportRequestFilters = {
   side?: ScoutingSide;
   game_number?: number;
@@ -44,8 +51,45 @@ export type ChampionObservation = {
   count: number;
   denominator: number;
   rate: number;
+  rate_low: number;
+  rate_high: number;
   sample_size: number;
   confidence: ScoutingConfidenceTier;
+};
+
+export type MatchupTeamSlice = {
+  picks: ChampionObservation[];
+  bans: ChampionObservation[];
+  confidence: ScoutingConfidence;
+  filter_matched_team_games: number;
+};
+
+export type MatchupTeamInsights = {
+  team_id: string;
+  team_name: string | null;
+  side: ScoutingSide | null;
+  context: MatchupTeamSlice;
+  overall: MatchupTeamSlice;
+  recent_confidence: ScoutingConfidence;
+  context_fallback: boolean;
+};
+
+export type HeadToHead = {
+  games: number;
+  team_a_wins: number;
+  team_b_wins: number;
+  confidence: ScoutingConfidence;
+};
+
+export type ScoutingMatchup = {
+  status: ScoutingDataStatus;
+  game_number: number | null;
+  team_a: MatchupTeamInsights;
+  team_b: MatchupTeamInsights;
+  head_to_head: HeadToHead;
+  matchup_confidence: ScoutingConfidence;
+  warnings: string[];
+  methodology: string[];
 };
 
 export type ScoutingSampleCounts = {

@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  readScoutingSummaries,
-  updateScoutingSummaryNotes,
-  upsertScoutingSummary,
+  readSummaryNotes,
+  SCOUTING_SUMMARY_NOTES_STORAGE_KEY,
+  writeSummaryNote,
 } from "./summary-store.ts";
 
 class MemoryStorage {
@@ -19,61 +19,36 @@ class MemoryStorage {
   }
 }
 
-function makeSummary(seriesId, gameNumber) {
-  const actions = [
-    ...["team_a", "team_b"].flatMap((teamId) =>
-      Array.from({ length: 5 }, (_, index) => ({
-        kind: "ban",
-        team_id: teamId,
-        champion_id: `ban-${teamId}-${index}`,
-      })),
-    ),
-    ...["team_a", "team_b"].flatMap((teamId) =>
-      Array.from({ length: 5 }, (_, index) => ({
-        kind: "pick",
-        team_id: teamId,
-        champion_id: `pick-${teamId}-${index}`,
-      })),
-    ),
-  ];
-  return {
-    series_id: seriesId,
-    game_number: gameNumber,
-    completed_game: { game_number: gameNumber, winner: "team_a", actions, team_sides: null },
-    score: { team_a: gameNumber, team_b: 0 },
-    confidence: {
-      tier: "insufficient_data",
-      sample_size: 0,
-      methodology: "No historical sample was available.",
-    },
-  };
-}
-
-test("summary upserts are idempotent, retain notes, and survive reload", () => {
+test("coach notes persist independently by series and game", () => {
   const storage = new MemoryStorage();
-  const summary = makeSummary(12, 1);
-  const teamNames = { team_a: "Cloud9", team_b: "Opponent" };
 
-  upsertScoutingSummary(summary, teamNames, storage);
-  updateScoutingSummaryNotes(12, 1, "Review first rotation", storage);
-  upsertScoutingSummary(summary, teamNames, storage);
+  writeSummaryNote(12, 1, "Review first rotation", storage);
+  writeSummaryNote(12, 2, "Track the second-game adaptation", storage);
+  writeSummaryNote(13, 1, "New series", storage);
 
-  const reloaded = readScoutingSummaries(storage);
-  assert.equal(reloaded.length, 1);
-  assert.equal(reloaded[0].notes, "Review first rotation");
-  assert.equal(reloaded[0].team_names.team_a, "Cloud9");
+  assert.equal(readSummaryNotes(12, 1, storage), "Review first rotation");
+  assert.equal(readSummaryNotes(12, 2, storage), "Track the second-game adaptation");
+  assert.equal(readSummaryNotes(13, 1, storage), "New series");
+  assert.equal(readSummaryNotes(13, 2, storage), "");
 });
 
-test("summaries are ordered by series and game number", () => {
+test("legacy browser summary records migrate notes without retaining summaries", () => {
   const storage = new MemoryStorage();
-  const teamNames = { team_a: "A", team_b: "B" };
-
-  upsertScoutingSummary(makeSummary(13, 1), teamNames, storage);
-  upsertScoutingSummary(makeSummary(12, 2), teamNames, storage);
-  upsertScoutingSummary(makeSummary(12, 1), teamNames, storage);
-
-  assert.deepEqual(
-    readScoutingSummaries(storage).map(({ series_id, game_number }) => [series_id, game_number]),
-    [[12, 1], [12, 2], [13, 1]],
+  storage.setItem(
+    "macromind.scouting.game-summaries.v1",
+    JSON.stringify([
+      { series_id: 8, game_number: 2, notes: "Keep this note", completed_game: { winner: "team_a" } },
+      { series_id: 8, game_number: 3, notes: 42 },
+    ]),
   );
+
+  assert.equal(readSummaryNotes(8, 2, storage), "Keep this note");
+  assert.equal(readSummaryNotes(8, 3, storage), "");
+  assert.deepEqual(JSON.parse(storage.getItem(SCOUTING_SUMMARY_NOTES_STORAGE_KEY)), { "8-2": "Keep this note" });
+});
+
+test("coach notes reject invalid game keys and overlong text", () => {
+  const storage = new MemoryStorage();
+  assert.throws(() => writeSummaryNote(0, 1, "invalid", storage), /valid series and game/);
+  assert.throws(() => writeSummaryNote(1, 1, "x".repeat(5001), storage), /5000 characters/);
 });

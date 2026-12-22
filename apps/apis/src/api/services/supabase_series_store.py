@@ -73,16 +73,68 @@ class SupabaseSeriesStore:
                     **body.model_dump(exclude_unset=True),
                 }
             )
-            conn.execute(
+            if self._has_grid_team_columns(conn):
+                conn.execute(
+                    """
+                    update app.series
+                    set blue_team = %(blue_team)s, red_team = %(red_team)s, best_of = %(best_of)s,
+                        fearless = %(fearless)s, team_a_style = %(team_a_style)s,
+                        team_b_style = %(team_b_style)s,
+                        team_a_grid_id = case
+                            when blue_team is distinct from %(blue_team)s then null
+                            else team_a_grid_id
+                        end,
+                        team_b_grid_id = case
+                            when red_team is distinct from %(red_team)s then null
+                            else team_b_grid_id
+                        end,
+                        updated_at = now()
+                    where id = %(id)s
+                    """,
+                    {**settings.model_dump(), "id": series_id},
+                )
+            else:
+                conn.execute(
+                    """
+                    update app.series
+                    set blue_team = %(blue_team)s, red_team = %(red_team)s, best_of = %(best_of)s,
+                        fearless = %(fearless)s, team_a_style = %(team_a_style)s,
+                        team_b_style = %(team_b_style)s, updated_at = now()
+                    where id = %(id)s
+                    """,
+                    {**settings.model_dump(), "id": series_id},
+                )
+            return self._require_series(conn, series_id)
+
+    def set_grid_teams(
+        self,
+        series_id: int,
+        team_a_grid_id: str | None,
+        team_b_grid_id: str | None,
+    ) -> Series:
+        with self._connect() as conn:
+            if not self._has_grid_team_columns(conn):
+                raise HTTPException(
+                    status.HTTP_503_SERVICE_UNAVAILABLE,
+                    "GRID team links require the series schema migration.",
+                )
+            row = conn.execute(
                 """
                 update app.series
-                set blue_team = %(blue_team)s, red_team = %(red_team)s, best_of = %(best_of)s,
-                    fearless = %(fearless)s, team_a_style = %(team_a_style)s,
-                    team_b_style = %(team_b_style)s, updated_at = now()
-                where id = %(id)s
+                set team_a_grid_id = %(team_a_grid_id)s,
+                    team_b_grid_id = %(team_b_grid_id)s,
+                    updated_at = now()
+                where id = %(series_id)s
+                returning id
                 """,
-                {**settings.model_dump(), "id": series_id},
-            )
+                {
+                    "team_a_grid_id": team_a_grid_id,
+                    "team_b_grid_id": team_b_grid_id,
+                    "series_id": series_id,
+                },
+            ).fetchone()
+            if row is None:
+                raise SeriesNotFoundError
             return self._require_series(conn, series_id)
 
     def delete_series(self, series_id: int) -> None:
@@ -222,6 +274,19 @@ class SupabaseSeriesStore:
         if row is None:
             raise SeriesNotFoundError
         return Series(**row)
+
+    @staticmethod
+    def _has_grid_team_columns(conn: psycopg.Connection[dict[str, Any]]) -> bool:
+        row = conn.execute(
+            """
+            select count(*) = 2 as available
+            from information_schema.columns
+            where table_schema = 'app'
+                and table_name = 'series'
+                and column_name in ('team_a_grid_id', 'team_b_grid_id')
+            """
+        ).fetchone()
+        return bool(row and row["available"])
 
     def _one_scenario(
         self, sql: str, series_id: int, scenario_id: int, params: dict[str, Any] | None = None

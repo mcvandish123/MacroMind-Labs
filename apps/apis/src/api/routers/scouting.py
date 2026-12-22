@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query
 
 from api.schemas.scouting import (
     ScoutingGameSummary,
+    ScoutingMatchup,
     ScoutingReport,
     ScoutingSide,
     ScoutingSummaryNormalizeRequest,
@@ -43,6 +44,24 @@ def get_scouting_report(
         side=side,
         game_number=game_number,
         score_before=score_before,
+    )
+
+
+@router.get("/matchup", response_model=ScoutingMatchup)
+def get_scouting_matchup(
+    team_a_id: Annotated[str, Query(min_length=1, max_length=128, pattern=r".*\S.*")],
+    team_b_id: Annotated[str, Query(min_length=1, max_length=128, pattern=r".*\S.*")],
+    *,
+    game_number: Annotated[int | None, Query(ge=1)] = None,
+    team_a_side: ScoutingSide | None = None,
+    service: Annotated[ScoutingStatsService, Depends(get_scouting_stats_service)],
+) -> ScoutingMatchup:
+    """Return historical draft tendencies and sample confidence for a matchup."""
+    return service.get_matchup(
+        team_a_id,
+        team_b_id,
+        game_number=game_number,
+        team_a_side=team_a_side,
     )
 
 
