@@ -810,55 +810,6 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                   </button>
                 </div>
               </div>
-
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-3">
-                <div aria-label="Active draft branch" className="flex flex-wrap gap-2" role="group">
-                  <button
-                    aria-pressed={activeBranch === "main"}
-                    className="rounded border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-teal-300 aria-pressed:border-teal-300 aria-pressed:text-teal-200 focus-visible:outline-2 focus-visible:outline-teal-300"
-                    onClick={() => activateBranch("main")}
-                    type="button"
-                  >
-                    Main Draft
-                  </button>
-                  {SCENARIO_BRANCHES.map((branch) => (
-                    <button
-                      aria-pressed={activeBranch === branch}
-                      className="rounded border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-amber-300 aria-pressed:border-amber-300 aria-pressed:text-amber-200 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-teal-300"
-                      disabled={!scenariosCreated}
-                      key={branch}
-                      onClick={() => activateBranch(branch)}
-                      title={scenariosCreated ? undefined : "Clone the draft first."}
-                      type="button"
-                    >
-                      {SCENARIO_LABELS[branch]}
-                    </button>
-                  ))}
-                </div>
-                {!scenariosCreated ? (
-                  <label className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-slate-400" htmlFor="scenario-fork-boundary">
-                    Clone from
-                    <select
-                      className="max-w-64 rounded border border-slate-700 bg-[#050d19] px-2 py-1.5 text-xs normal-case tracking-normal text-slate-100 focus:border-teal-300 focus:outline-none"
-                      id="scenario-fork-boundary"
-                      onChange={(event) => setForkBoundarySelection(Number(event.target.value))}
-                      value={forkBoundary}
-                    >
-                      {Array.from({ length: mainDraft.actions.length + 1 }, (_, boundary) => {
-                        const action = mainDraft.actions[boundary - 1];
-                        const label = action
-                          ? `After ${boundary}: ${action.kind} ${championNames.get(action.champion_id) ?? action.champion_id} (${action.team_id === "team_a" ? teamAName : teamBName})`
-                          : "Before any actions";
-                        return <option key={boundary} value={boundary}>{label}</option>;
-                      })}
-                    </select>
-                  </label>
-                ) : (
-                  <p className="text-[10px] text-slate-500" role="status">
-                    Each scenario keeps its own draft. Scenario actions never change the official score or completed games.
-                  </p>
-                )}
-              </div>
             </section>
 
             <div className="grid gap-5 xl:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]">
@@ -881,7 +832,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
               />
               {/* One-column layouts show the draft board above the pools; side by side on xl keeps the source order. */}
               <section className="order-first min-w-0 rounded-xl border border-amber-300/40 bg-[#071321] p-4 shadow-xl shadow-black/20 sm:p-5 xl:order-none">
-                <header className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
+                <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p className="text-[10px] uppercase tracking-[0.3em] text-teal-300">
                       {activeBranch === "main" ? "Main draft" : SCENARIO_LABELS[activeBranch]}
@@ -907,6 +858,55 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                     </select>
                   </div>
                 </header>
+
+                <div aria-label="What-if branching" className="mb-5 flex flex-wrap items-center justify-between gap-3" role="region">
+                  <div aria-label="Active draft branch" className="flex flex-wrap gap-2" role="group">
+                    <button
+                      aria-pressed={activeBranch === "main"}
+                      className="rounded border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-teal-300 aria-pressed:border-teal-300 aria-pressed:text-teal-200 focus-visible:outline-2 focus-visible:outline-teal-300"
+                      onClick={() => activateBranch("main")}
+                      type="button"
+                    >
+                      Main Draft
+                    </button>
+                    {SCENARIO_BRANCHES.map((branch) => (
+                      <button
+                        aria-pressed={activeBranch === branch}
+                        className="rounded border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-amber-300 aria-pressed:border-amber-300 aria-pressed:text-amber-200 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-teal-300"
+                        disabled={!scenariosCreated}
+                        key={branch}
+                        onClick={() => activateBranch(branch)}
+                        title={scenariosCreated ? undefined : "Clone the draft first."}
+                        type="button"
+                      >
+                        {SCENARIO_LABELS[branch]}
+                      </button>
+                    ))}
+                  </div>
+                  {!scenariosCreated ? (
+                    <label className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-slate-400" htmlFor="scenario-fork-boundary">
+                      Clone from
+                      <select
+                        className="max-w-64 rounded border border-slate-700 bg-[#050d19] px-2 py-1.5 text-xs normal-case tracking-normal text-slate-100 focus:border-teal-300 focus:outline-none"
+                        id="scenario-fork-boundary"
+                        onChange={(event) => setForkBoundarySelection(Number(event.target.value))}
+                        value={forkBoundary}
+                      >
+                        {Array.from({ length: mainDraft.actions.length + 1 }, (_, boundary) => {
+                          const action = mainDraft.actions[boundary - 1];
+                          const label = action
+                            ? `After ${boundary}: ${action.kind} ${championNames.get(action.champion_id) ?? action.champion_id} (${action.team_id === "team_a" ? teamAName : teamBName})`
+                            : "Before any actions";
+                          return <option key={boundary} value={boundary}>{label}</option>;
+                        })}
+                      </select>
+                    </label>
+                  ) : (
+                    <p className="text-[10px] text-slate-500" role="status">
+                      Each scenario keeps its own draft. Scenario actions never change the official score or completed games.
+                    </p>
+                  )}
+                </div>
 
                 {activeBranch === "main" && seriesFinished ? (
                   <p className="mb-4 rounded-lg border border-teal-300/40 bg-teal-950/30 px-4 py-3 text-sm text-teal-100" role="status">
