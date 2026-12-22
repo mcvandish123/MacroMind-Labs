@@ -29,7 +29,6 @@ import {
   MAX_WARDS_PER_TEAM,
   removeElement,
   ROLE_SHORT,
-  styleLabel,
   TEAM_COLORS,
   teamName,
 } from "./setup-state";
@@ -292,25 +291,29 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
             </p>
           </div>
           {series ? (
-            <Link
-              className="rounded-md border border-teal-400/60 px-4 py-2 text-xs font-bold uppercase tracking-wider text-teal-200 transition hover:bg-teal-400/10"
-              href={`/series-planner?seriesId=${series.id}`}
-            >
-              Continue to Series Planner →
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              {!editingSettings ? (
+                <button
+                  className="rounded-md border border-amber-300/50 px-4 py-2 text-xs font-bold uppercase tracking-wider text-amber-200 transition hover:bg-amber-300/10"
+                  onClick={() => setEditingSettings(true)}
+                  type="button"
+                >
+                  Edit settings
+                </button>
+              ) : null}
+              <Link
+                className="rounded-md border border-teal-400/60 px-4 py-2 text-xs font-bold uppercase tracking-wider text-teal-200 transition hover:bg-teal-400/10"
+                href={`/series-planner?seriesId=${series.id}`}
+              >
+                Continue to Series Planner →
+              </Link>
+            </div>
           ) : null}
         </div>
 
-        {feedback ? (
-          <p
-            aria-live="polite"
-            className={`mb-4 rounded border px-3 py-2 text-sm ${
-              feedback.kind === "error"
-                ? "border-rose-400/40 bg-rose-950/30 text-rose-200"
-                : "border-teal-400/40 bg-teal-950/30 text-teal-100"
-            }`}
-            role={feedback.kind === "error" ? "alert" : "status"}
-          >
+        {/* Only errors get a banner; successful saves show in the page itself. */}
+        {feedback?.kind === "error" ? (
+          <p aria-live="polite" className="mb-4 rounded border border-rose-400/40 bg-rose-950/30 px-3 py-2 text-sm text-rose-200" role="alert">
             {feedback.message}
           </p>
         ) : null}
@@ -357,28 +360,7 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
               </form>
             ) : null}
           </section>
-        ) : (
-          <section className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-amber-200/30 bg-[#091629] px-5 py-3 text-sm">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.3em] text-slate-500">Series #{series.id}</span>
-            <span>
-              <span className={TEAM_COLORS.team_a.text}>{series.blue_team}</span>
-              <span className="px-2 text-slate-500">vs</span>
-              <span className={TEAM_COLORS.team_b.text}>{series.red_team}</span>
-            </span>
-            <span className="text-slate-400">Best of {series.best_of}</span>
-            <span className="text-slate-400">Fearless {series.fearless ? "on" : "off"}</span>
-            <span className="text-slate-400">
-              Styles: {styleLabel(series.team_a_style)} / {styleLabel(series.team_b_style)}
-            </span>
-            <button
-              className="ml-auto text-xs font-semibold text-amber-200 underline-offset-4 hover:underline"
-              onClick={() => setEditingSettings(true)}
-              type="button"
-            >
-              Edit settings
-            </button>
-          </section>
-        )}
+        ) : null}
 
         {series && !loadingSeries ? (
           <>
@@ -456,6 +438,11 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
                     tool={tool}
                   />
                 </div>
+                <p className="mx-auto mt-2 max-w-[720px] text-[10px] leading-4 text-slate-500">
+                  Summoner&apos;s Rift minimap from Riot Games Data Dragon. MacroMind isn&apos;t endorsed by Riot Games and doesn&apos;t reflect the
+                  views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot
+                  Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
+                </p>
               </section>
 
               <ResultsPanel

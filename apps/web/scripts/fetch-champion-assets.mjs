@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Downloads League of Legends champion art from Riot's Data Dragon CDN
-// (https://developer.riotgames.com/docs/lol#data-dragon) into public/assets/champions.
+// (https://developer.riotgames.com/docs/lol#data-dragon) into public/assets/champions,
+// plus the Summoner's Rift minimap used by Series Setup into public/assets/setup.
 //
 // - Data Dragon is Riot's public static-data CDN: it needs no API key, so no secret
 //   is ever read, stored or shipped to the browser.
@@ -25,6 +26,7 @@ const CONCURRENCY = 6;
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const squareDir = path.join(webRoot, "public/assets/champions/square");
 const loadingDir = path.join(webRoot, "public/assets/champions/loading");
+const setupDir = path.join(webRoot, "public/assets/setup");
 const manifestPath = path.join(webRoot, "src/features/champion-assets/champion-manifest.json");
 
 const args = process.argv.slice(2);
@@ -79,6 +81,7 @@ const champions = Object.values(data)
 
 await mkdir(squareDir, { recursive: true });
 await mkdir(loadingDir, { recursive: true });
+await mkdir(setupDir, { recursive: true });
 
 const failures = [];
 const outcomes = await runPool(champions, async ({ id }) => {
@@ -97,6 +100,15 @@ await writeFile(
   manifestPath,
   `${JSON.stringify({ source: "Riot Games Data Dragon", version, locale: LOCALE, champions }, null, 2)}\n`,
 );
+
+// Summoner's Rift (map 11) minimap, a flat 512×512 top-down view for the Series Setup map editor.
+try {
+  outcomes.push([
+    await download(`${DDRAGON}/cdn/${version}/img/map/map11.png`, path.join(setupDir, "summoners-rift-minimap.png")),
+  ]);
+} catch (error) {
+  failures.push(`map11: ${error.message}`);
+}
 
 const flat = outcomes.flat();
 console.log(
