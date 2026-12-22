@@ -2,9 +2,12 @@
 
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.types.json import Jsonb
 
 from api.main import app
+from api.schemas.planner import PlannerDraft
 from api.services.series_store import MAX_SCENARIOS_PER_SERIES, store
+from api.services.supabase_series_store import SupabaseSeriesStore
 
 client = TestClient(app)
 
@@ -28,6 +31,87 @@ def make_series(**overrides) -> dict:
     res = client.post("/series", json=body)
     assert res.status_code == 201, res.text
     return res.json()
+
+
+def planner_snapshot(game_number=1, branch="main", actions=None, completed_games=None):
+    return {
+        "completed_games": completed_games if completed_games is not None else [],
+        "draft": {
+            "game_number": game_number,
+            "branch": branch,
+            "actions": actions if actions is not None else [],
+            "team_sides": None,
+        },
+    }
+
+
+def planner_action(kind, team, champion_id):
+    return {
+        "kind": kind,
+        "team_id": team,
+        "champion_id": champion_id,
+        "role": None,
+        "player_id": None,
+    }
+
+
+def completed_game(game_number, winner="team_a"):
+    actions = []
+    for team in ("team_a", "team_b"):
+        actions.extend(
+            planner_action("pick", team, f"g{game_number}-{team}-pick-{index}")
+            for index in range(5)
+        )
+        actions.extend(
+            planner_action("ban", team, f"g{game_number}-{team}-ban-{index}")
+            for index in range(5)
+        )
+    return {
+        "game_number": game_number,
+        "winner": winner,
+        "actions": actions,
+        "team_sides": None,
+    }
+
+
+def planner_body(main=None, **overrides):
+    return {
+        "main": main if main is not None else planner_snapshot(),
+        "scenario_a": None,
+        "scenario_b": None,
+        "scenario_c": None,
+    } | overrides
+
+
+class _FakeCursor:
+    def __init__(self, row):
+        self.row = row
+
+    def fetchone(self):
+        return self.row
+
+
+class _FakeSupabaseConnection:
+    def __init__(self):
+        self.calls = []
+        self.saved_draft = None
+
+    def execute(self, query, params):
+        self.calls.append((query, params))
+        if query.lstrip().startswith("update app.series"):
+            self.saved_draft = params["draft"].obj
+        return _FakeCursor({"planner_draft": self.saved_draft})
+
+
+class _FakeConnectionContext:
+    def __init__(self, connection):
+        self.connection = connection
+
+    def __enter__(self):
+        return self.connection
+
+    def __exit__(self, *_):
+        return False
 
 
 def champion(id_, team, role, x, y, path=()):
@@ -108,6 +192,128 @@ def test_missing_series_returns_404_everywhere():
     assert client.post("/series/999/scenarios").status_code == 404
     assert client.get("/series/999/scenarios").status_code == 404
     assert client.get("/series/999/planner-handoff").status_code == 404
+    assert client.get("/series/999/draft").status_code == 404
+    assert client.put("/series/999/draft", json=planner_body()).status_code == 404
+
+
+def test_planner_draft_can_be_saved_and_loaded_with_a_scenario():
+    series = make_series()
+    body = planner_body(
+        planner_snapshot(actions=[planner_action("ban", "team_a", "made-up-main")]),
+        scenario_a=planner_snapshot(branch="scenario_a"),
+    )
+
+    saved = client.put(f"/series/{series['id']}/draft", json=body)
+
+    assert saved.status_code == 200, saved.text
+    assert saved.json() == body
+    assert client.get(f"/series/{series['id']}/draft").json() == body
+
+
+def test_planner_draft_second_save_replaces_the_first():
+    series = make_series()
+    url = f"/series/{series['id']}/draft"
+    first = planner_body(
+        planner_snapshot(actions=[planner_action("ban", "team_a", "made-up-first")])
+    )
+    second = planner_body(
+        planner_snapshot(actions=[planner_action("ban", "team_b", "made-up-second")])
+    )
+
+    assert client.put(url, json=first).status_code == 200
+    assert client.put(url, json=second).status_code == 200
+    assert client.get(url).json() == second
+
+
+def test_planner_draft_is_null_before_first_save():
+    series = make_series()
+
+    response = client.get(f"/series/{series['id']}/draft")
+
+    assert response.status_code == 200
+    assert response.json() is None
+
+
+@pytest.mark.parametrize("invalid_kind", ["fearless_locked", "wrong_game", "wrong_branch"])
+def test_invalid_planner_draft_keeps_the_previous_save(invalid_kind):
+    series = make_series()
+    url = f"/series/{series['id']}/draft"
+    previous = planner_body()
+    assert client.put(url, json=previous).status_code == 200
+
+    if invalid_kind == "fearless_locked":
+        completed = completed_game(1)
+        invalid_main = planner_snapshot(
+            game_number=2,
+            actions=[planner_action("pick", "team_a", completed["actions"][0]["champion_id"])],
+            completed_games=[completed],
+        )
+        invalid = planner_body(invalid_main)
+    elif invalid_kind == "wrong_game":
+        invalid = planner_body(planner_snapshot(game_number=2))
+    else:
+        invalid = planner_body(planner_snapshot(branch="scenario_a"))
+
+    response = client.put(url, json=invalid)
+
+    assert response.status_code == 422
+    assert client.get(url).json() == previous
+
+
+def test_finished_series_saves_the_last_completed_games_draft():
+    series = make_series(best_of=3)
+    first = completed_game(1)
+    last = completed_game(2)
+    main = planner_snapshot(
+        game_number=2,
+        actions=last["actions"],
+        completed_games=[first, last],
+    )
+
+    response = client.put(f"/series/{series['id']}/draft", json=planner_body(main))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["main"] == main
+
+
+def test_scenario_with_fewer_completed_games_than_main_can_be_saved():
+    series = make_series()
+    main = planner_snapshot(game_number=2, completed_games=[completed_game(1)])
+    body = planner_body(main, scenario_a=planner_snapshot(branch="scenario_a"))
+
+    response = client.put(f"/series/{series['id']}/draft", json=body)
+
+    assert response.status_code == 200, response.text
+    assert client.get(f"/series/{series['id']}/draft").json() == body
+
+
+def test_deleting_series_removes_its_planner_draft():
+    series = make_series()
+    assert client.put(f"/series/{series['id']}/draft", json=planner_body()).status_code == 200
+    assert series["id"] in store._planner_drafts
+
+    assert client.delete(f"/series/{series['id']}").status_code == 204
+
+    assert series["id"] not in store._planner_drafts
+
+
+def test_supabase_planner_draft_uses_parameterized_jsonb(monkeypatch):
+    connection = _FakeSupabaseConnection()
+    supabase_store = SupabaseSeriesStore("unused")
+    monkeypatch.setattr(
+        supabase_store,
+        "_connect",
+        lambda: _FakeConnectionContext(connection),
+    )
+    draft = PlannerDraft.model_validate(planner_body())
+
+    assert supabase_store.save_planner_draft(42, draft) == draft
+    update_sql, update_params = connection.calls[0]
+    assert "%(draft)s" in update_sql and "%(series_id)s" in update_sql
+    assert "updated_at = now()" in update_sql
+    assert isinstance(update_params["draft"], Jsonb)
+    assert update_params["draft"].obj == draft.model_dump(mode="json")
+    assert supabase_store.get_planner_draft(42) == draft
 
 
 def test_map_layout():

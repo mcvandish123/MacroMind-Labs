@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from itertools import count
 from threading import Lock
 
+from api.schemas.planner import PlannerDraft
 from api.schemas.series import (
     Scenario,
     ScenarioCreate,
@@ -49,6 +50,7 @@ class SeriesStore:
         with self._lock:
             self._series: dict[int, Series] = {}
             self._scenarios: dict[int, dict[int, Scenario]] = {}
+            self._planner_drafts: dict[int, PlannerDraft] = {}
             self._series_ids = count(1)
             self._scenario_ids = count(1)
 
@@ -90,6 +92,20 @@ class SeriesStore:
             self._require_series(series_id)
             del self._series[series_id]
             del self._scenarios[series_id]
+            self._planner_drafts.pop(series_id, None)
+
+    def get_planner_draft(self, series_id: int) -> PlannerDraft | None:
+        with self._lock:
+            self._require_series(series_id)
+            draft = self._planner_drafts.get(series_id)
+            return draft.model_copy(deep=True) if draft is not None else None
+
+    def save_planner_draft(self, series_id: int, draft: PlannerDraft) -> PlannerDraft:
+        with self._lock:
+            self._require_series(series_id)
+            saved = draft.model_copy(deep=True)
+            self._planner_drafts[series_id] = saved
+            return saved.model_copy(deep=True)
 
     # --- scenarios ----------------------------------------------------------
 

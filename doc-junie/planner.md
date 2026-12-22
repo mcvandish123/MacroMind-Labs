@@ -128,4 +128,14 @@
 - **Changed:** Nothing in Junie's code was edited by hand.
 - **Result:** 100 backend tests and ruff pass. The stats matched a separate calculation for all 220 players in 44 teams. The live GRID tables were reloaded with the same row counts. CS at 15 is the reading nearest 15:00 within 2 minutes, and is empty for 11% of player records.
 - **Time saved:** Not measured
-- **PR:** Pending (feature/player-early-game-stats)
+- **PR:** [#20](https://github.com/mcvandish123/MacroMind-Labs/pull/20)
+
+### 2026-12-22 · Alexzander Rojan Payot · Series Planner draft saving (issue pending)
+
+- **Tool:** Junie in PyCharm for the code and tests. Claude Code in the PyCharm terminal for the plan, review and live check.
+- **Asked:** Save and load the Series Planner's main draft and independent scenarios through the backend.
+- **Produced:** Planner snapshot and draft schemas, shared draft-rule validation, persistence in both series stores, and `GET`/`PUT /series/{series_id}/draft`.
+- **Changed:** Nothing in Junie's code was edited by hand.
+- **Result:** 110 backend tests and ruff pass. The new column was added to the live Supabase, and saving, loading and refusing an illegal draft worked there with a temporary series that was then deleted. The 8 saved series did not change.
+- **Time saved:** Not measured
+- **PR:** Pending (feature/planner-draft-saving)

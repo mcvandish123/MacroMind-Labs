@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from api.schemas.series import SeriesCreate
 
@@ -77,6 +77,26 @@ class CompletedGame(BaseModel):
         cls, value: TeamSideAssignments | None
     ) -> TeamSideAssignments | None:
         return _validate_team_sides(value)
+
+
+class PlannerSnapshot(BaseModel):
+    completed_games: list[CompletedGame] = Field(default_factory=list)
+    draft: DraftState
+
+
+class PlannerDraft(BaseModel):
+    main: PlannerSnapshot
+    scenario_a: PlannerSnapshot | None = None
+    scenario_b: PlannerSnapshot | None = None
+    scenario_c: PlannerSnapshot | None = None
+
+    @model_validator(mode="after")
+    def branches_must_match_fields(self) -> PlannerDraft:
+        for field_name in ("main", "scenario_a", "scenario_b", "scenario_c"):
+            snapshot = getattr(self, field_name)
+            if snapshot is not None and snapshot.draft.branch != field_name:
+                raise ValueError(f"{field_name} draft branch must be '{field_name}'.")
+        return self
 
 
 class ActionValidationRequest(BaseModel):

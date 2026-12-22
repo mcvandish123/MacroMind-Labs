@@ -13,9 +13,11 @@ from api.schemas.planner import (
     GameCompletionRejected,
     GameCompletionRequest,
     GameCompletionResult,
+    PlannerSnapshot,
     SeriesScore,
     TeamId,
 )
+from api.schemas.series import SeriesCreate
 
 PICKS_PER_TEAM = 5
 BANS_PER_TEAM = 5
@@ -30,7 +32,7 @@ class DraftRuleError(Exception):
 
 def validate_action(request: ActionValidationRequest) -> ActionValidationResult:
     try:
-        fearless_locks, score = _validate_history(request)
+        fearless_locks, score = _validate_history(request.series, request.completed_games)
     except DraftRuleError:
         return _rejected_action("invalid_history", "Completed-game history is invalid.")
 
@@ -59,7 +61,7 @@ def validate_action(request: ActionValidationRequest) -> ActionValidationResult:
 
 def complete_game(request: GameCompletionRequest) -> GameCompletionResult:
     try:
-        fearless_locks, score = _validate_history(request)
+        fearless_locks, score = _validate_history(request.series, request.completed_games)
     except DraftRuleError:
         return _rejected_completion("invalid_history", "Completed-game history is invalid.")
 
@@ -102,23 +104,42 @@ def complete_game(request: GameCompletionRequest) -> GameCompletionResult:
     )
 
 
+def validate_snapshot(series: SeriesCreate, snapshot: PlannerSnapshot) -> None:
+    fearless_locks, score = _validate_history(series, snapshot.completed_games)
+    if _series_is_finished(series.best_of, score):
+        last_game = snapshot.completed_games[-1]
+        if (
+            snapshot.draft.game_number != last_game.game_number
+            or snapshot.draft.actions != last_game.actions
+        ):
+            raise DraftRuleError(
+                "invalid_draft", "The draft must match the last completed game."
+            )
+        return
+
+    if snapshot.draft.game_number != len(snapshot.completed_games) + 1:
+        raise DraftRuleError("invalid_draft", "The draft game number does not match the history.")
+    _validate_actions(snapshot.draft.actions, fearless_locks, series.fearless)
+
+
 def _validate_history(
-    request: ActionValidationRequest | GameCompletionRequest,
+    series: SeriesCreate,
+    completed_games: list[CompletedGame],
 ) -> tuple[set[str], dict[TeamId, int]]:
     locks: set[str] = set()
     score: dict[TeamId, int] = {"team_a": 0, "team_b": 0}
 
-    for expected_game_number, game in enumerate(request.completed_games, start=1):
-        if game.game_number != expected_game_number or _series_is_finished(request.series.best_of, score):
+    for expected_game_number, game in enumerate(completed_games, start=1):
+        if game.game_number != expected_game_number or _series_is_finished(series.best_of, score):
             raise DraftRuleError("invalid_history", "Completed-game history is not sequential.")
         picks, _ = _validate_actions(
             game.actions,
             locks,
-            request.series.fearless,
+            series.fearless,
             require_complete=True,
         )
         score[game.winner] += 1
-        if request.series.fearless:
+        if series.fearless:
             locks.update(picks)
 
     return locks, score
