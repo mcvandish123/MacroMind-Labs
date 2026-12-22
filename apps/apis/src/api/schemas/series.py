@@ -140,9 +140,7 @@ class MapElement(BaseModel):
     role: MapRole | None = None
     label: str | None = Field(default=None, max_length=40)
     position: MapPoint
-    path: list[MapPoint] = Field(
-        default_factory=list, max_length=MAX_WAYPOINTS_PER_ELEMENT
-    )
+    path: list[MapPoint] = Field(default_factory=list, max_length=MAX_WAYPOINTS_PER_ELEMENT)
 
     @model_validator(mode="after")
     def kind_rules(self) -> MapElement:
@@ -164,9 +162,7 @@ def validate_elements(elements: list[MapElement]) -> list[MapElement]:
         champions = [e for e in elements if e.team == team and e.kind == "champion"]
         wards = [e for e in elements if e.team == team and e.kind == "ward"]
         if len(champions) > MAX_CHAMPIONS_PER_TEAM:
-            raise ValueError(
-                f"{team} can place at most {MAX_CHAMPIONS_PER_TEAM} champions"
-            )
+            raise ValueError(f"{team} can place at most {MAX_CHAMPIONS_PER_TEAM} champions")
         roles = [e.role for e in champions]
         if len(roles) != len(set(roles)):
             raise ValueError(f"{team} has two champions in the same role")
@@ -186,9 +182,7 @@ class ScenarioCreate(BaseModel):
     """Body of "+ Add New Scenario". Everything is optional; the server names it."""
 
     name: str | None = Field(default=None, max_length=SCENARIO_NAME_MAX_LENGTH)
-    elements: list[MapElement] = Field(
-        default_factory=list, max_length=MAX_ELEMENTS_PER_SCENARIO
-    )
+    elements: list[MapElement] = Field(default_factory=list, max_length=MAX_ELEMENTS_PER_SCENARIO)
     team_a_style: ScenarioStyle | None = None
     team_b_style: ScenarioStyle | None = None
 
@@ -233,9 +227,7 @@ class ScenarioRunRequest(BaseModel):
     not stored. Leave it out to run the saved plan and store the result.
     """
 
-    elements: list[MapElement] | None = Field(
-        default=None, max_length=MAX_ELEMENTS_PER_SCENARIO
-    )
+    elements: list[MapElement] | None = Field(default=None, max_length=MAX_ELEMENTS_PER_SCENARIO)
 
     @field_validator("elements")
     @classmethod

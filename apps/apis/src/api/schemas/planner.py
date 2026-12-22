@@ -42,9 +42,7 @@ class DraftAction(BaseModel):
         return value
 
 
-def _validate_team_sides(
-    team_sides: TeamSideAssignments | None,
-) -> TeamSideAssignments | None:
+def _validate_team_sides(team_sides: TeamSideAssignments | None) -> TeamSideAssignments | None:
     if team_sides is not None and (
         set(team_sides) != {"team_a", "team_b"}
         or set(team_sides.values()) != {"blue", "red"}
@@ -116,17 +114,17 @@ class GameCompletionRequest(BaseModel):
 
 
 DraftRejectionCode = Literal[
-    "invalid_history",
-    "invalid_draft",
-    "series_finished",
-    "champion_banned",
-    "champion_picked",
-    "fearless_locked",
-    "duplicate_ban",
-    "pick_limit_reached",
-    "ban_limit_reached",
-    "draft_complete",
-    "scenario_completion",
+        "invalid_history",
+        "invalid_draft",
+        "series_finished",
+        "champion_banned",
+        "champion_picked",
+        "fearless_locked",
+        "duplicate_ban",
+        "pick_limit_reached",
+        "ban_limit_reached",
+        "draft_complete",
+        "scenario_completion",
 ]
 
 

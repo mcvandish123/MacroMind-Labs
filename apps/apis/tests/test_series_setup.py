@@ -133,15 +133,7 @@ class _FakeUnmigratedSeriesConnection:
                 {
                     key: value
                     for key, value in params.items()
-                    if key
-                    in {
-                        "blue_team",
-                        "red_team",
-                        "best_of",
-                        "fearless",
-                        "team_a_style",
-                        "team_b_style",
-                    }
+                    if key in {"blue_team", "red_team", "best_of", "fearless", "team_a_style", "team_b_style"}
                 }
             )
             return _FakeCursor(self.row)
@@ -178,9 +170,7 @@ def ward(id_, team, x, y):
 
 
 def test_create_series_defaults_styles_and_keeps_planner_fields():
-    res = client.post(
-        "/series", json={"blue_team": "Alpha", "red_team": "Bravo", "best_of": 5}
-    )
+    res = client.post("/series", json={"blue_team": "Alpha", "red_team": "Bravo", "best_of": 5})
     assert res.status_code == 201
     data = res.json()
     assert data["team_a_style"] == data["team_b_style"] == "balanced"
@@ -212,10 +202,7 @@ def test_team_names_are_trimmed():
 def test_list_get_update_delete_series():
     first = make_series()
     second = make_series(blue_team="Charlie", red_team="Delta")
-    assert [s["id"] for s in client.get("/series").json()] == [
-        first["id"],
-        second["id"],
-    ]
+    assert [s["id"] for s in client.get("/series").json()] == [first["id"], second["id"]]
 
     res = client.patch(f"/series/{first['id']}", json={"best_of": 5, "fearless": False})
     assert res.status_code == 200
@@ -273,16 +260,12 @@ def test_grid_team_ids_are_saved_cleared_on_rename_and_validated():
     assert blank.json()["team_b_grid_id"] == "grid-b"
 
     client.put(url, json={"team_a_grid_id": "grid-a", "team_b_grid_id": "grid-b"})
-    renamed_a = client.patch(
-        f"/series/{series['id']}", json={"blue_team": "Alpha Prime"}
-    )
+    renamed_a = client.patch(f"/series/{series['id']}", json={"blue_team": "Alpha Prime"})
     assert renamed_a.status_code == 200
     assert renamed_a.json()["team_a_grid_id"] is None
     assert renamed_a.json()["team_b_grid_id"] == "grid-b"
 
-    renamed_b = client.patch(
-        f"/series/{series['id']}", json={"red_team": "Bravo Prime"}
-    )
+    renamed_b = client.patch(f"/series/{series['id']}", json={"red_team": "Bravo Prime"})
     assert renamed_b.status_code == 200
     assert renamed_b.json()["team_b_grid_id"] is None
 
@@ -325,9 +308,7 @@ def test_planner_draft_is_null_before_first_save():
     assert response.json() is None
 
 
-@pytest.mark.parametrize(
-    "invalid_kind", ["fearless_locked", "wrong_game", "wrong_branch"]
-)
+@pytest.mark.parametrize("invalid_kind", ["fearless_locked", "wrong_game", "wrong_branch"])
 def test_invalid_planner_draft_keeps_the_previous_save(invalid_kind):
     series = make_series()
     url = f"/series/{series['id']}/draft"
@@ -338,9 +319,7 @@ def test_invalid_planner_draft_keeps_the_previous_save(invalid_kind):
         completed = completed_game(1)
         invalid_main = planner_snapshot(
             game_number=2,
-            actions=[
-                planner_action("pick", "team_a", completed["actions"][0]["champion_id"])
-            ],
+            actions=[planner_action("pick", "team_a", completed["actions"][0]["champion_id"])],
             completed_games=[completed],
         )
         invalid = planner_body(invalid_main)
@@ -384,10 +363,7 @@ def test_scenario_with_fewer_completed_games_than_main_can_be_saved():
 
 def test_deleting_series_removes_its_planner_draft():
     series = make_series()
-    assert (
-        client.put(f"/series/{series['id']}/draft", json=planner_body()).status_code
-        == 200
-    )
+    assert client.put(f"/series/{series['id']}/draft", json=planner_body()).status_code == 200
     assert series["id"] in store._planner_drafts
 
     assert client.delete(f"/series/{series['id']}").status_code == 204
@@ -454,10 +430,7 @@ def test_add_scenario_without_body_gets_a_name():
 def test_save_scenario_and_get_it_back():
     series = make_series()
     sid = client.post(f"/series/{series['id']}/scenarios").json()["id"]
-    elements = [
-        champion("a-jg", "team_a", "jungle", 20, 80, [(40, 60)]),
-        ward("a-w1", "team_a", 50, 50),
-    ]
+    elements = [champion("a-jg", "team_a", "jungle", 20, 80, [(40, 60)]), ward("a-w1", "team_a", 50, 50)]
     res = client.put(
         f"/series/{series['id']}/scenarios/{sid}",
         json={"name": " Dragon setup ", "elements": elements},
@@ -472,21 +445,13 @@ def test_save_scenario_and_get_it_back():
 @pytest.mark.parametrize(
     "elements",
     [
-        [
-            champion("a", "team_a", "mid", 10, 10),
-            champion("a", "team_a", "top", 20, 20),
-        ],
-        [
-            champion("a", "team_a", "mid", 10, 10),
-            champion("b", "team_a", "mid", 20, 20),
-        ],
+        [champion("a", "team_a", "mid", 10, 10), champion("a", "team_a", "top", 20, 20)],
+        [champion("a", "team_a", "mid", 10, 10), champion("b", "team_a", "mid", 20, 20)],
         [{**champion("a", "team_a", "mid", 10, 10), "role": None}],
         [{**ward("w", "team_a", 10, 10), "path": [{"x": 1, "y": 1}]}],
         [champion("a", "team_a", "mid", 101, 10)],
-        [
-            champion(f"a{i}", "team_a", r, 10, 10)
-            for i, r in enumerate(["top", "jungle", "mid", "bot", "support", "top"])
-        ],
+        [champion(f"a{i}", "team_a", r, 10, 10) for i, r in enumerate(
+            ["top", "jungle", "mid", "bot", "support", "top"])],
     ],
     ids=["dup-id", "dup-role", "no-role", "moving-ward", "off-map", "six-champions"],
 )
@@ -494,8 +459,7 @@ def test_save_rejects_invalid_elements(elements):
     series = make_series()
     sid = client.post(f"/series/{series['id']}/scenarios").json()["id"]
     res = client.put(
-        f"/series/{series['id']}/scenarios/{sid}",
-        json={"name": "Bad", "elements": elements},
+        f"/series/{series['id']}/scenarios/{sid}", json={"name": "Bad", "elements": elements}
     )
     assert res.status_code == 422
 
@@ -525,10 +489,7 @@ def test_notes():
     series = make_series()
     sid = client.post(f"/series/{series['id']}/scenarios").json()["id"]
     url = f"/series/{series['id']}/scenarios/{sid}/notes"
-    assert (
-        client.put(url, json={"notes": "Ward river at 3:15"}).json()["notes"]
-        == "Ward river at 3:15"
-    )
+    assert client.put(url, json={"notes": "Ward river at 3:15"}).json()["notes"] == "Ward river at 3:15"
     assert client.put(url, json={"notes": "x" * 5001}).status_code == 422
 
 
@@ -555,15 +516,11 @@ def test_run_empty_scenario_has_no_result():
 def test_run_outnumbered_fight_and_stores_result():
     series = make_series(team_a_style="balanced", team_b_style="balanced")
     sid = client.post(f"/series/{series['id']}/scenarios").json()["id"]
-    save(
-        series["id"],
-        sid,
-        [
-            champion("a-mid", "team_a", "mid", 30, 50, [(50, 50)]),
-            champion("a-jg", "team_a", "jungle", 30, 52, [(50, 52)]),
-            champion("b-mid", "team_b", "mid", 70, 50, [(50, 50)]),
-        ],
-    )
+    save(series["id"], sid, [
+        champion("a-mid", "team_a", "mid", 30, 50, [(50, 50)]),
+        champion("a-jg", "team_a", "jungle", 30, 52, [(50, 52)]),
+        champion("b-mid", "team_b", "mid", 70, 50, [(50, 50)]),
+    ])
     result = client.post(f"/series/{series['id']}/scenarios/{sid}/run").json()
 
     fights = [e for e in result["events"] if e["type"] == "fight"]
@@ -583,14 +540,10 @@ def test_run_outnumbered_fight_and_stores_result():
 def test_run_is_deterministic():
     series = make_series()
     sid = client.post(f"/series/{series['id']}/scenarios").json()["id"]
-    save(
-        series["id"],
-        sid,
-        [
-            champion("a-top", "team_a", "top", 10, 40, [(30, 30), (60, 20)]),
-            champion("b-top", "team_b", "top", 60, 10, [(40, 25)]),
-        ],
-    )
+    save(series["id"], sid, [
+        champion("a-top", "team_a", "top", 10, 40, [(30, 30), (60, 20)]),
+        champion("b-top", "team_b", "top", 60, 10, [(40, 25)]),
+    ])
     url = f"/series/{series['id']}/scenarios/{sid}/run"
     first, second = client.post(url).json(), client.post(url).json()
     for key in ("events", "frames", "outcome", "team_a", "team_b"):
@@ -600,14 +553,10 @@ def test_run_is_deterministic():
 def test_style_breaks_an_even_fight():
     series = make_series(team_a_style="early_aggression", team_b_style="balanced")
     sid = client.post(f"/series/{series['id']}/scenarios").json()["id"]
-    save(
-        series["id"],
-        sid,
-        [
-            champion("a-mid", "team_a", "mid", 40, 50, [(50, 50), (50, 90)]),
-            champion("b-mid", "team_b", "mid", 60, 50, [(50, 50)]),
-        ],
-    )
+    save(series["id"], sid, [
+        champion("a-mid", "team_a", "mid", 40, 50, [(50, 50), (50, 90)]),
+        champion("b-mid", "team_b", "mid", 60, 50, [(50, 50)]),
+    ])
     result = client.post(f"/series/{series['id']}/scenarios/{sid}/run").json()
     assert [e["winner"] for e in result["events"] if e["type"] == "fight"] == ["team_a"]
     assert result["team_a_style"] == "early_aggression"
@@ -616,14 +565,10 @@ def test_style_breaks_an_even_fight():
 def test_even_fight_without_bonuses_is_a_standoff_once():
     series = make_series(team_a_style="balanced", team_b_style="balanced")
     sid = client.post(f"/series/{series['id']}/scenarios").json()["id"]
-    save(
-        series["id"],
-        sid,
-        [
-            champion("a-mid", "team_a", "mid", 45, 50, [(50, 50)]),
-            champion("b-mid", "team_b", "mid", 55, 50, [(50, 50)]),
-        ],
-    )
+    save(series["id"], sid, [
+        champion("a-mid", "team_a", "mid", 45, 50, [(50, 50)]),
+        champion("b-mid", "team_b", "mid", 55, 50, [(50, 50)]),
+    ])
     result = client.post(f"/series/{series['id']}/scenarios/{sid}/run").json()
     assert [e["type"] for e in result["events"]] == ["standoff"]
     assert result["outcome"] == "even"
@@ -632,15 +577,11 @@ def test_even_fight_without_bonuses_is_a_standoff_once():
 def test_ward_vision_wins_an_even_fight():
     series = make_series(team_a_style="balanced", team_b_style="balanced")
     sid = client.post(f"/series/{series['id']}/scenarios").json()["id"]
-    save(
-        series["id"],
-        sid,
-        [
-            champion("a-mid", "team_a", "mid", 45, 50, [(50, 50)]),
-            champion("b-mid", "team_b", "mid", 55, 50, [(50, 50)]),
-            ward("b-ward", "team_b", 52, 48),
-        ],
-    )
+    save(series["id"], sid, [
+        champion("a-mid", "team_a", "mid", 45, 50, [(50, 50)]),
+        champion("b-mid", "team_b", "mid", 55, 50, [(50, 50)]),
+        ward("b-ward", "team_b", 52, 48),
+    ])
     result = client.post(f"/series/{series['id']}/scenarios/{sid}/run").json()
     assert result["outcome"] == "team_b"
 
@@ -663,10 +604,7 @@ def test_preview_run_uses_unsaved_elements_and_is_not_stored():
     result = client.post(url, json={"elements": unsaved}).json()
     assert result["used_unsaved_elements"] is True
     assert result["team_a"]["objectives"] == ["dragon"]
-    assert (
-        client.get(f"/series/{series['id']}/scenarios/{sid}").json()["last_result"]
-        is None
-    )
+    assert client.get(f"/series/{series['id']}/scenarios/{sid}").json()["last_result"] is None
 
 
 def test_changing_the_plan_clears_the_old_result():
@@ -683,12 +621,7 @@ def test_changing_the_plan_clears_the_old_result():
 def test_scenario_style_override():
     series = make_series(team_a_style="balanced", team_b_style="balanced")
     sid = client.post(f"/series/{series['id']}/scenarios").json()["id"]
-    save(
-        series["id"],
-        sid,
-        [champion("a-jg", "team_a", "jungle", 50, 85)],
-        team_b_style="scaling",
-    )
+    save(series["id"], sid, [champion("a-jg", "team_a", "jungle", 50, 85)], team_b_style="scaling")
     result = client.post(f"/series/{series['id']}/scenarios/{sid}/run").json()
     assert (result["team_a_style"], result["team_b_style"]) == ("balanced", "scaling")
 

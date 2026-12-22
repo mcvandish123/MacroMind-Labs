@@ -149,3 +149,13 @@
 - **Result:** Backend pytest passed (144 tests) and Ruff passed. Frontend Node tests passed (10 tests) and `npm run lint` passed. The production bundle compiled, but TypeScript checking remains blocked by the existing empty `planner`, `practice`, `series/new`, and `stage` route modules. The live GRID smoke call returned Cloud9 Kia overall `high`, n=137, and 29 Cloud9–FlyQuest games (16–13). The two new GRID-ID columns are present in the SQL file but the live Supabase migration was not applied or verified. The Vercel deployment does not package the local GRID files, so the insights panel may show unavailable there. No browser interaction run was performed.
 - **Time saved:** Not measured
 - **PR:** Pending.
+
+### 2026-12-22 · Benjamin Asjali · Series Planner layout and design polish (issue pending)
+
+- **Tool:** Claude Code (Claude Opus 5.5) in PyCharm, using headless Chrome to check the page
+- **Asked:** Clean up the planner to match the team's design: blank card frames until a pick, brighter bans, a redesigned series bar, the score between the teams, what-if branching under the draft board, coloured Blue/Red side labels, no GRID team dropdown or divider lines in Remaining pools, and the draft board first on narrow screens.
+- **Produced:** Changes to `apps/web/src/app/series-planner/PlannerBoard.tsx`, `components/ChampionPoolsPanel.tsx`, and `apps/web/src/features/champion-assets/ChampionArt.tsx` and `champion-assets.ts`; Benjamin added the frames `player-card-blank.png` and `player-card-gold-blank.png`.
+- **Changed:** Removed the series overview and "Verified champion data" boxes; a catalog error still shows a banner with Retry. Removed the GRID team dropdown, so pools follow the series' teams through the saved GRID id or name matching. Benjamin's commit had picked up a formatting-only reformat of 20 backend files, so it was dropped from the branch.
+- **Result:** ESLint and the TypeScript check passed for the changed files, the planner-state tests passed 7/7, and the backend 144 tests passed. Each change was checked on a live series in the browser with no console errors.
+- **Time saved:** Not measured
+- **PR:** Not opened yet (design/planner)

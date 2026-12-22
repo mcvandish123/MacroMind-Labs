@@ -98,18 +98,14 @@ def test_rejects_banned_or_duplicate_champions(
 
 def test_global_fearless_locks_apply_to_both_teams() -> None:
     previous_game = make_completed_game(1)
-    locked_champion = next(
-        action.champion_id for action in previous_game.actions if action.kind == "pick"
-    )
+    locked_champion = next(action.champion_id for action in previous_game.actions if action.kind == "pick")
 
     result = validate_action(
         ActionValidationRequest(
             series=make_series(fearless=True),
             completed_games=[previous_game],
             draft=DraftState(game_number=2),
-            action=DraftAction(
-                kind="pick", team_id="team_b", champion_id=locked_champion
-            ),
+            action=DraftAction(kind="pick", team_id="team_b", champion_id=locked_champion),
         )
     )
 
@@ -119,18 +115,14 @@ def test_global_fearless_locks_apply_to_both_teams() -> None:
 
 def test_fearless_disabled_does_not_apply_locks() -> None:
     previous_game = make_completed_game(1)
-    previously_picked = next(
-        action.champion_id for action in previous_game.actions if action.kind == "pick"
-    )
+    previously_picked = next(action.champion_id for action in previous_game.actions if action.kind == "pick")
 
     result = validate_action(
         ActionValidationRequest(
             series=make_series(fearless=False),
             completed_games=[previous_game],
             draft=DraftState(game_number=2),
-            action=DraftAction(
-                kind="pick", team_id="team_b", champion_id=previously_picked
-            ),
+            action=DraftAction(kind="pick", team_id="team_b", champion_id=previously_picked),
         )
     )
 
@@ -140,18 +132,14 @@ def test_fearless_disabled_does_not_apply_locks() -> None:
 
 def test_scenario_action_validation_uses_global_fearless_rules() -> None:
     previous_game = make_completed_game(1)
-    locked_champion = next(
-        action.champion_id for action in previous_game.actions if action.kind == "pick"
-    )
+    locked_champion = next(action.champion_id for action in previous_game.actions if action.kind == "pick")
 
     result = validate_action(
         ActionValidationRequest(
             series=make_series(fearless=True),
             completed_games=[previous_game],
             draft=DraftState(game_number=2, branch="scenario_b"),
-            action=DraftAction(
-                kind="pick", team_id="team_b", champion_id=locked_champion
-            ),
+            action=DraftAction(kind="pick", team_id="team_b", champion_id=locked_champion),
         )
     )
 
@@ -272,9 +260,7 @@ def test_scenario_draft_cannot_complete_official_game() -> None:
     result = complete_game(
         GameCompletionRequest(
             series=make_series(),
-            draft=DraftState(
-                game_number=1, branch="scenario_a", actions=make_actions(1)
-            ),
+            draft=DraftState(game_number=1, branch="scenario_a", actions=make_actions(1)),
             winner="team_a",
         )
     )
@@ -326,9 +312,7 @@ def test_complete_game_endpoint_returns_series_progression() -> None:
         draft=DraftState(game_number=1, actions=make_actions(1)),
         winner="team_b",
     )
-    response = TestClient(app).post(
-        "/planner/complete-game", json=request.model_dump(mode="json")
-    )
+    response = TestClient(app).post("/planner/complete-game", json=request.model_dump(mode="json"))
 
     assert response.status_code == 200
     assert response.json()["status"] == "completed"

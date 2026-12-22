@@ -32,34 +32,22 @@ class DraftRuleError(Exception):
 
 def validate_action(request: ActionValidationRequest) -> ActionValidationResult:
     try:
-        fearless_locks, score = _validate_history(
-            request.series, request.completed_games
-        )
+        fearless_locks, score = _validate_history(request.series, request.completed_games)
     except DraftRuleError:
         return _rejected_action("invalid_history", "Completed-game history is invalid.")
 
     if _series_is_finished(request.series.best_of, score):
-        return _rejected_action(
-            "series_finished", "The series has already been completed."
-        )
+        return _rejected_action("series_finished", "The series has already been completed.")
     if request.draft.game_number != len(request.completed_games) + 1:
-        return _rejected_action(
-            "invalid_draft", "The draft game number does not match the history."
-        )
+        return _rejected_action("invalid_draft", "The draft game number does not match the history.")
 
     try:
-        _validate_actions(
-            request.draft.actions, fearless_locks, request.series.fearless
-        )
+        _validate_actions(request.draft.actions, fearless_locks, request.series.fearless)
     except DraftRuleError:
-        return _rejected_action(
-            "invalid_draft", "The current draft contains illegal actions."
-        )
+        return _rejected_action("invalid_draft", "The current draft contains illegal actions.")
 
     if _is_complete(request.draft.actions):
-        return _rejected_action(
-            "draft_complete", "The current draft is already complete."
-        )
+        return _rejected_action("draft_complete", "The current draft is already complete.")
 
     updated_actions = [*request.draft.actions, request.action]
     try:
@@ -73,26 +61,18 @@ def validate_action(request: ActionValidationRequest) -> ActionValidationResult:
 
 def complete_game(request: GameCompletionRequest) -> GameCompletionResult:
     try:
-        fearless_locks, score = _validate_history(
-            request.series, request.completed_games
-        )
+        fearless_locks, score = _validate_history(request.series, request.completed_games)
     except DraftRuleError:
-        return _rejected_completion(
-            "invalid_history", "Completed-game history is invalid."
-        )
+        return _rejected_completion("invalid_history", "Completed-game history is invalid.")
 
     if _series_is_finished(request.series.best_of, score):
-        return _rejected_completion(
-            "series_finished", "The series has already been completed."
-        )
+        return _rejected_completion("series_finished", "The series has already been completed.")
     if request.draft.branch != "main":
         return _rejected_completion(
             "scenario_completion", "Scenario drafts cannot complete official games."
         )
     if request.draft.game_number != len(request.completed_games) + 1:
-        return _rejected_completion(
-            "invalid_draft", "The draft game number does not match the history."
-        )
+        return _rejected_completion("invalid_draft", "The draft game number does not match the history.")
 
     try:
         picks, _ = _validate_actions(
@@ -138,9 +118,7 @@ def validate_snapshot(series: SeriesCreate, snapshot: PlannerSnapshot) -> None:
         return
 
     if snapshot.draft.game_number != len(snapshot.completed_games) + 1:
-        raise DraftRuleError(
-            "invalid_draft", "The draft game number does not match the history."
-        )
+        raise DraftRuleError("invalid_draft", "The draft game number does not match the history.")
     _validate_actions(snapshot.draft.actions, fearless_locks, series.fearless)
 
 
@@ -152,12 +130,8 @@ def _validate_history(
     score: dict[TeamId, int] = {"team_a": 0, "team_b": 0}
 
     for expected_game_number, game in enumerate(completed_games, start=1):
-        if game.game_number != expected_game_number or _series_is_finished(
-            series.best_of, score
-        ):
-            raise DraftRuleError(
-                "invalid_history", "Completed-game history is not sequential."
-            )
+        if game.game_number != expected_game_number or _series_is_finished(series.best_of, score):
+            raise DraftRuleError("invalid_history", "Completed-game history is not sequential.")
         picks, _ = _validate_actions(
             game.actions,
             locks,
@@ -185,38 +159,23 @@ def _validate_actions(
     for action in actions:
         if action.kind == "ban":
             if action.champion_id in bans:
-                raise DraftRuleError(
-                    "duplicate_ban", "A champion cannot be banned more than once."
-                )
+                raise DraftRuleError("duplicate_ban", "A champion cannot be banned more than once.")
             if action.champion_id in picks:
-                raise DraftRuleError(
-                    "champion_picked", "A picked champion cannot be banned."
-                )
+                raise DraftRuleError("champion_picked", "A picked champion cannot be banned.")
             if ban_counts[action.team_id] >= BANS_PER_TEAM:
-                raise DraftRuleError(
-                    "ban_limit_reached", "A team cannot have more than five bans."
-                )
+                raise DraftRuleError("ban_limit_reached", "A team cannot have more than five bans.")
             bans.add(action.champion_id)
             ban_counts[action.team_id] += 1
             continue
 
         if action.champion_id in bans:
-            raise DraftRuleError(
-                "champion_banned", "A banned champion cannot be picked."
-            )
+            raise DraftRuleError("champion_banned", "A banned champion cannot be picked.")
         if action.champion_id in picks:
-            raise DraftRuleError(
-                "champion_picked", "A champion cannot be picked more than once."
-            )
+            raise DraftRuleError("champion_picked", "A champion cannot be picked more than once.")
         if fearless_enabled and action.champion_id in fearless_locks:
-            raise DraftRuleError(
-                "fearless_locked",
-                "A champion picked in a completed game is Fearless-locked.",
-            )
+            raise DraftRuleError("fearless_locked", "A champion picked in a completed game is Fearless-locked.")
         if pick_counts[action.team_id] >= PICKS_PER_TEAM:
-            raise DraftRuleError(
-                "pick_limit_reached", "A team cannot have more than five picks."
-            )
+            raise DraftRuleError("pick_limit_reached", "A team cannot have more than five picks.")
         picks.add(action.champion_id)
         pick_counts[action.team_id] += 1
 
@@ -224,10 +183,7 @@ def _validate_actions(
         any(count != PICKS_PER_TEAM for count in pick_counts.values())
         or any(count != BANS_PER_TEAM for count in ban_counts.values())
     ):
-        raise DraftRuleError(
-            "invalid_draft",
-            "A complete draft requires five picks and five bans per team.",
-        )
+        raise DraftRuleError("invalid_draft", "A complete draft requires five picks and five bans per team.")
 
     return picks, bans
 
@@ -250,18 +206,14 @@ def _series_is_finished(best_of: int, score: dict[TeamId, int]) -> bool:
     return max(score.values()) >= required_wins
 
 
-def _rejected_action(
-    code: DraftRejectionCode, message: str
-) -> ActionValidationRejected:
+def _rejected_action(code: DraftRejectionCode, message: str) -> ActionValidationRejected:
     return ActionValidationRejected(
         status="rejected",
         rejection=DraftRejection(code=code, message=message),
     )
 
 
-def _rejected_completion(
-    code: DraftRejectionCode, message: str
-) -> GameCompletionRejected:
+def _rejected_completion(code: DraftRejectionCode, message: str) -> GameCompletionRejected:
     return GameCompletionRejected(
         status="rejected",
         rejection=DraftRejection(code=code, message=message),

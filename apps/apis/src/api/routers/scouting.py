@@ -66,9 +66,7 @@ def get_scouting_matchup(
 
 
 @router.post("/summaries/normalize", response_model=ScoutingGameSummary)
-def normalize_game_summary(
-    request: ScoutingSummaryNormalizeRequest,
-) -> ScoutingGameSummary:
+def normalize_game_summary(request: ScoutingSummaryNormalizeRequest) -> ScoutingGameSummary:
     """Validate the shape of an official Planner completion for browser-local storage."""
     return ScoutingGameSummary(
         series_id=request.series_id,

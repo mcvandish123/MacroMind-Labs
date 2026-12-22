@@ -60,10 +60,7 @@ class SeriesStore:
         with self._lock:
             now = _now()
             series = Series(
-                id=next(self._series_ids),
-                created_at=now,
-                updated_at=now,
-                **body.model_dump(),
+                id=next(self._series_ids), created_at=now, updated_at=now, **body.model_dump()
             )
             self._series[series.id] = series
             self._scenarios[series.id] = {}
@@ -90,14 +87,10 @@ class SeriesStore:
                 update={
                     **settings.model_dump(),
                     "team_a_grid_id": (
-                        None
-                        if current.blue_team != settings.blue_team
-                        else current.team_a_grid_id
+                        None if current.blue_team != settings.blue_team else current.team_a_grid_id
                     ),
                     "team_b_grid_id": (
-                        None
-                        if current.red_team != settings.red_team
-                        else current.team_b_grid_id
+                        None if current.red_team != settings.red_team else current.team_b_grid_id
                     ),
                     "updated_at": _now(),
                 }
@@ -176,9 +169,7 @@ class SeriesStore:
         with self._lock:
             return self._require_scenario(series_id, scenario_id)
 
-    def save_scenario(
-        self, series_id: int, scenario_id: int, body: ScenarioSave
-    ) -> Scenario:
+    def save_scenario(self, series_id: int, scenario_id: int, body: ScenarioSave) -> Scenario:
         with self._lock:
             current = self._require_scenario(series_id, scenario_id)
             now = _now()
@@ -212,9 +203,7 @@ class SeriesStore:
     ) -> Scenario:
         with self._lock:
             current = self._require_scenario(series_id, scenario_id)
-            updated = current.model_copy(
-                update={"last_result": result, "updated_at": _now()}
-            )
+            updated = current.model_copy(update={"last_result": result, "updated_at": _now()})
             self._scenarios[series_id][scenario_id] = updated
             return updated
 
@@ -239,9 +228,8 @@ class SeriesStore:
         return scenario
 
     def _with_count(self, series: Series) -> Series:
-        return series.model_copy(
-            update={"scenario_count": len(self._scenarios[series.id])}
-        )
+        return series.model_copy(update={"scenario_count": len(self._scenarios[series.id])})
 
 
 store = SeriesStore()
+

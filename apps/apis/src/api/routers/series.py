@@ -32,11 +32,7 @@ from api.services.supabase_series_store import SupabaseSeriesStore
 
 router = APIRouter(prefix="/series", tags=["series"])
 # Without a database the app still runs, but series are lost on restart.
-store = (
-    SupabaseSeriesStore(settings.database_url)
-    if settings.database_url
-    else memory_store
-)
+store = SupabaseSeriesStore(settings.database_url) if settings.database_url else memory_store
 
 SERIES_NOT_FOUND = "Series not found"
 SCENARIO_NOT_FOUND = "Scenario not found"
@@ -47,9 +43,7 @@ def _series_not_found() -> HTTPException:
 
 
 def _scenario_not_found() -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND, detail=SCENARIO_NOT_FOUND
-    )
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=SCENARIO_NOT_FOUND)
 
 
 def _get_series(series_id: int) -> Series:
@@ -168,9 +162,7 @@ def create_scenario(series_id: int, body: ScenarioCreate | None = None) -> Scena
     except SeriesNotFoundError:
         raise _series_not_found() from None
     except ScenarioLimitError as error:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail=str(error)
-        ) from None
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from None
 
 
 @router.get("/{series_id}/scenarios", response_model=list[Scenario])
@@ -243,7 +235,7 @@ def run_map_scenario(
     if not preview:
         try:
             store.store_result(series_id, scenario_id, result)
-        except SeriesNotFoundError, ScenarioNotFoundError:
+        except (SeriesNotFoundError, ScenarioNotFoundError):
             raise _scenario_not_found() from None
     return result
 

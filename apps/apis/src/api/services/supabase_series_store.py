@@ -57,9 +57,7 @@ class SupabaseSeriesStore:
 
     def list_series(self) -> list[Series]:
         with self._connect() as conn:
-            return [
-                Series(**row) for row in conn.execute(SELECT_SERIES + "order by s.id")
-            ]
+            return [Series(**row) for row in conn.execute(SELECT_SERIES + "order by s.id")]
 
     def get_series(self, series_id: int) -> Series:
         with self._connect() as conn:
@@ -141,9 +139,7 @@ class SupabaseSeriesStore:
 
     def delete_series(self, series_id: int) -> None:
         with self._connect() as conn:
-            if not conn.execute(
-                "delete from app.series where id = %s", [series_id]
-            ).rowcount:
+            if not conn.execute("delete from app.series where id = %s", [series_id]).rowcount:
                 raise SeriesNotFoundError
 
     def get_planner_draft(self, series_id: int) -> PlannerDraft | None:
@@ -154,11 +150,7 @@ class SupabaseSeriesStore:
             if row is None:
                 raise SeriesNotFoundError
             planner_draft = row["planner_draft"]
-            return (
-                PlannerDraft.model_validate(planner_draft)
-                if planner_draft is not None
-                else None
-            )
+            return PlannerDraft.model_validate(planner_draft) if planner_draft is not None else None
 
     def save_planner_draft(self, series_id: int, draft: PlannerDraft) -> PlannerDraft:
         with self._connect() as conn:
@@ -206,17 +198,14 @@ class SupabaseSeriesStore:
         with self._connect() as conn:
             self._require_series(conn, series_id)
             rows = conn.execute(
-                "select * from app.scenarios where series_id = %s order by id",
-                [series_id],
+                "select * from app.scenarios where series_id = %s order by id", [series_id]
             )
             return [Scenario(**row) for row in rows]
 
     def get_scenario(self, series_id: int, scenario_id: int) -> Scenario:
         return self._one_scenario("select * from app.scenarios", series_id, scenario_id)
 
-    def save_scenario(
-        self, series_id: int, scenario_id: int, body: ScenarioSave
-    ) -> Scenario:
+    def save_scenario(self, series_id: int, scenario_id: int, body: ScenarioSave) -> Scenario:
         # A stored result describes the old plan, so drop it when the plan changes.
         return self._one_scenario(
             """
@@ -272,8 +261,7 @@ class SupabaseSeriesStore:
                 yield conn
         except psycopg.OperationalError as error:
             raise HTTPException(
-                status.HTTP_503_SERVICE_UNAVAILABLE,
-                "Saved series could not be reached.",
+                status.HTTP_503_SERVICE_UNAVAILABLE, "Saved series could not be reached."
             ) from error
 
     @staticmethod
@@ -281,8 +269,7 @@ class SupabaseSeriesStore:
         conn: psycopg.Connection[dict[str, Any]], series_id: int, *, lock: bool = False
     ) -> Series:
         row = conn.execute(
-            SELECT_SERIES + "where s.id = %s" + (" for update of s" if lock else ""),
-            [series_id],
+            SELECT_SERIES + "where s.id = %s" + (" for update of s" if lock else ""), [series_id]
         ).fetchone()
         if row is None:
             raise SeriesNotFoundError
@@ -302,11 +289,7 @@ class SupabaseSeriesStore:
         return bool(row and row["available"])
 
     def _one_scenario(
-        self,
-        sql: str,
-        series_id: int,
-        scenario_id: int,
-        params: dict[str, Any] | None = None,
+        self, sql: str, series_id: int, scenario_id: int, params: dict[str, Any] | None = None
     ) -> Scenario:
         """Run a select, update or delete on one scenario and return its row."""
         where = " where id = %(scenario_id)s and series_id = %(series_id)s"

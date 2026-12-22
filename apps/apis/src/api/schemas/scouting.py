@@ -269,22 +269,17 @@ class ScoutingSummaryNormalizeRequest(BaseModel):
     def completion_data_is_consistent(self) -> ScoutingSummaryNormalizeRequest:
         game = self.completed_game
         if self.score.team_a + self.score.team_b != game.game_number:
-            raise ValueError(
-                "post-game score total must match the completed game number"
-            )
+            raise ValueError("post-game score total must match the completed game number")
 
         counts = {
             (kind, team_id): sum(
-                action.kind == kind and action.team_id == team_id
-                for action in game.actions
+                action.kind == kind and action.team_id == team_id for action in game.actions
             )
             for kind in ("pick", "ban")
             for team_id in ("team_a", "team_b")
         }
         if len(game.actions) != 20 or any(count != 5 for count in counts.values()):
-            raise ValueError(
-                "a summary requires a complete game with five picks and bans per team"
-            )
+            raise ValueError("a summary requires a complete game with five picks and bans per team")
 
         if not self.confidence.methodology.strip():
             raise ValueError("confidence methodology must not be blank")
@@ -299,9 +294,7 @@ class ScoutingSummaryNormalizeRequest(BaseModel):
             else "high"
         )
         if self.confidence.tier != expected_tier:
-            raise ValueError(
-                "confidence tier must match the documented sample-size thresholds"
-            )
+            raise ValueError("confidence tier must match the documented sample-size thresholds")
         return self
 
 
