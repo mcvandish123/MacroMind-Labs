@@ -105,10 +105,14 @@ def build_team_pools(team_id: str, rows: list[dict[str, Any]]) -> TeamPools:
         assists = sum(record["assists"] for record in records)
         team_kills = sum(record["team_kills"] for record in records)
         gold_earned_for_gpm = sum(record["gold_earned_for_gpm"] for record in records)
-        duration_seconds_for_gpm = sum(record["duration_seconds_for_gpm"] for record in records)
+        duration_seconds_for_gpm = sum(
+            record["duration_seconds_for_gpm"] for record in records
+        )
         gold_games_for_gpm = sum(record["gold_games_for_gpm"] for record in records)
         gold_diffs_at_15_sum = sum(record["gold_diffs_at_15_sum"] for record in records)
-        gold_diffs_at_15_games = sum(record["gold_diffs_at_15_games"] for record in records)
+        gold_diffs_at_15_games = sum(
+            record["gold_diffs_at_15_games"] for record in records
+        )
         cs_leads_at_15 = sum(record["cs_leads_at_15"] for record in records)
         cs_games_at_15 = sum(record["cs_games_at_15"] for record in records)
         first_bloods = sum(record["first_bloods"] for record in records)
@@ -120,7 +124,9 @@ def build_team_pools(team_id: str, rows: list[dict[str, Any]]) -> TeamPools:
                 role=records[0][role_key],
                 games=games,
                 kda=round((kills + assists) / max(deaths, 1), 2),
-                kill_participation=round((kills + assists) / team_kills, 3) if team_kills else None,
+                kill_participation=round((kills + assists) / team_kills, 3)
+                if team_kills
+                else None,
                 gold_per_minute=(
                     round(gold_earned_for_gpm * 60 / duration_seconds_for_gpm, 1)
                     if gold_games_for_gpm and duration_seconds_for_gpm > 0
@@ -132,10 +138,14 @@ def build_team_pools(team_id: str, rows: list[dict[str, Any]]) -> TeamPools:
                     else None
                 ),
                 cs_lead_at_15_rate=(
-                    round(cs_leads_at_15 / cs_games_at_15, 3) if cs_games_at_15 else None
+                    round(cs_leads_at_15 / cs_games_at_15, 3)
+                    if cs_games_at_15
+                    else None
                 ),
                 first_blood_rate=(
-                    round(first_bloods / first_blood_games, 3) if first_blood_games else None
+                    round(first_bloods / first_blood_games, 3)
+                    if first_blood_games
+                    else None
                 ),
                 confidence=ScoutingStatsService._confidence(games).tier,
                 champions=[

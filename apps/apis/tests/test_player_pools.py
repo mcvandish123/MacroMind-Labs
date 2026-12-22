@@ -218,10 +218,7 @@ def test_early_game_stats_are_none_without_usable_games() -> None:
 
 def test_endpoints_return_teams_and_pools(client: TestClient) -> None:
     app.dependency_overrides[get_player_pools_provider] = lambda: _StubProvider(
-        [
-            _row(p, r, r, kills=1, deaths=1, assists=2, team_kills=5)
-            for p, r in LINEUP
-        ]
+        [_row(p, r, r, kills=1, deaths=1, assists=2, team_kills=5) for p, r in LINEUP]
     )
 
     assert client.get("/teams").json() == [{"team_id": "1", "name": "Alpha"}]

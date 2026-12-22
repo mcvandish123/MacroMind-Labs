@@ -92,7 +92,8 @@ class _Walker:
             (p.x, p.y) for p in element.path
         ]
         self.segments = [
-            _distance(self.points[i], self.points[i + 1]) for i in range(len(self.points) - 1)
+            _distance(self.points[i], self.points[i + 1])
+            for i in range(len(self.points) - 1)
         ]
         self.length = sum(self.segments)
 
@@ -151,7 +152,10 @@ def _groups(alive: dict[str, Point]) -> list[list[str]]:
 
 
 def _centroid(points: list[Point]) -> Point:
-    return (sum(p[0] for p in points) / len(points), sum(p[1] for p in points) / len(points))
+    return (
+        sum(p[0] for p in points) / len(points),
+        sum(p[1] for p in points) / len(points),
+    )
 
 
 def _map_point(point: Point) -> MapPoint:
@@ -174,7 +178,10 @@ def run_scenario(
         "team_a": team_a_style or series.team_a_style,
         "team_b": team_b_style or series.team_b_style,
     }
-    names: dict[SetupTeamId, str] = {"team_a": series.blue_team, "team_b": series.red_team}
+    names: dict[SetupTeamId, str] = {
+        "team_a": series.blue_team,
+        "team_b": series.red_team,
+    }
 
     champions = {e.id: e for e in elements if e.kind == "champion"}
     wards = [e for e in elements if e.kind == "ward"]
@@ -187,7 +194,10 @@ def run_scenario(
 
     alive: set[str] = set(champions)
     last_position: dict[str, Point] = {cid: w.at(0) for cid, w in walkers.items()}
-    scores: dict[SetupTeamId, TeamRunScore] = {"team_a": TeamRunScore(), "team_b": TeamRunScore()}
+    scores: dict[SetupTeamId, TeamRunScore] = {
+        "team_a": TeamRunScore(),
+        "team_b": TeamRunScore(),
+    }
     taken: set[ObjectiveName] = set()
     seen_standoffs: set[frozenset[str]] = set()
     events: list[RunEvent] = []
@@ -250,7 +260,9 @@ def run_scenario(
                     )
                 continue
 
-            winner: SetupTeamId = "team_a" if power["team_a"] > power["team_b"] else "team_b"
+            winner: SetupTeamId = (
+                "team_a" if power["team_a"] > power["team_b"] else "team_b"
+            )
             loser = _other(winner)
             losers = sorted(by_team[loser])
             winners_lost = (
@@ -331,7 +343,9 @@ def run_scenario(
         scores[team].points += scores[team].kills
 
     return ScenarioRunResult(
-        **_outcome(names, scores, has_champions=bool(champions), has_events=bool(events)),
+        **_outcome(
+            names, scores, has_champions=bool(champions), has_events=bool(events)
+        ),
         team_a=scores["team_a"],
         team_b=scores["team_b"],
         team_a_style=styles["team_a"],
@@ -365,7 +379,9 @@ def _outcome(
             "summary": "The planned paths never meet and no objective is taken.",
         }
     a, b = scores["team_a"].points, scores["team_b"].points
-    detail = f"{names['team_a']} {a} – {b} {names['team_b']} (eliminations + objectives)."
+    detail = (
+        f"{names['team_a']} {a} – {b} {names['team_b']} (eliminations + objectives)."
+    )
     if a == b:
         return {"outcome": "even", "headline": "Even trade", "summary": detail}
     winner: SetupTeamId = "team_a" if a > b else "team_b"

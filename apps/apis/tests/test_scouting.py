@@ -70,7 +70,9 @@ def make_envelope(sequence: int, events: list[dict]) -> dict:
     }
 
 
-def write_index(data_dir: Path, file_path: str = "lol/events_grid-series-1_grid.jsonl.zst") -> None:
+def write_index(
+    data_dir: Path, file_path: str = "lol/events_grid-series-1_grid.jsonl.zst"
+) -> None:
     index_path = data_dir / "lol" / "series.csv"
     index_path.parent.mkdir(parents=True, exist_ok=True)
     index_path.write_text(
@@ -110,7 +112,13 @@ def valid_session_envelopes(
     envelopes.append(
         make_envelope(
             2,
-            [{"type": "series-updated-series", "includesFullState": True, "seriesState": state}],
+            [
+                {
+                    "type": "series-updated-series",
+                    "includesFullState": True,
+                    "seriesState": state,
+                }
+            ],
         )
     )
     if include_partial_after_full:
@@ -118,7 +126,13 @@ def valid_session_envelopes(
             [
                 make_envelope(
                     3,
-                    [{"type": "series-updated-series", "includesFullState": True, "seriesState": state}],
+                    [
+                        {
+                            "type": "series-updated-series",
+                            "includesFullState": True,
+                            "seriesState": state,
+                        }
+                    ],
                 ),
                 make_envelope(
                     4,
@@ -174,10 +188,14 @@ def test_loads_finished_draft_from_latest_full_state_and_ignores_partial_state(
     assert game.teams[0].side == "blue"
     assert len(game.draft_actions) == 20
     assert game.draft_coverage == "complete"
-    assert any("Optional GRID metadata tables" in warning for warning in result.warnings)
+    assert any(
+        "Optional GRID metadata tables" in warning for warning in result.warnings
+    )
 
 
-def test_repeated_draft_action_ids_are_deduplicated_and_marked_partial(data_dir: Path) -> None:
+def test_repeated_draft_action_ids_are_deduplicated_and_marked_partial(
+    data_dir: Path,
+) -> None:
     state = make_state()
     actions = state["games"][0]["draftActions"]
     state["games"][0]["draftActions"] = [*actions, actions[0]]
@@ -187,7 +205,9 @@ def test_repeated_draft_action_ids_are_deduplicated_and_marked_partial(data_dir:
 
     assert len(result.games[0].draft_actions) == 20
     assert result.games[0].draft_coverage == "partial"
-    assert any("repeated draft action was ignored" in warning for warning in result.warnings)
+    assert any(
+        "repeated draft action was ignored" in warning for warning in result.warnings
+    )
 
 
 def test_invalid_session_is_not_used(data_dir: Path) -> None:
@@ -212,7 +232,9 @@ def test_incomplete_session_is_unavailable_instead_of_counted(data_dir: Path) ->
     assert any("incomplete" in warning for warning in result.warnings)
 
 
-def test_multiple_sessions_keep_valid_game_and_reject_invalid_fragment(data_dir: Path) -> None:
+def test_multiple_sessions_keep_valid_game_and_reject_invalid_fragment(
+    data_dir: Path,
+) -> None:
     first_session = valid_session_envelopes()
     second_session = [
         make_envelope(
@@ -231,7 +253,9 @@ def test_multiple_sessions_keep_valid_game_and_reject_invalid_fragment(data_dir:
                 {
                     "type": "series-updated-series",
                     "includesFullState": True,
-                    "seriesState": make_state(valid=False, games=[make_game("invalid-game")]),
+                    "seriesState": make_state(
+                        valid=False, games=[make_game("invalid-game")]
+                    ),
                 }
             ],
         ),
@@ -256,10 +280,14 @@ def test_multiple_sessions_keep_valid_game_and_reject_invalid_fragment(data_dir:
     assert [(game.session_number, game.game_id) for game in result.games] == [
         (1, "grid-game-1")
     ]
-    assert any("session 2 is not marked valid" in warning for warning in result.warnings)
+    assert any(
+        "session 2 is not marked valid" in warning for warning in result.warnings
+    )
 
 
-def test_missing_index_and_feed_return_explicit_unavailable_results(tmp_path: Path) -> None:
+def test_missing_index_and_feed_return_explicit_unavailable_results(
+    tmp_path: Path,
+) -> None:
     missing_index = GridDataLoader(tmp_path).load_series("grid-series-1")
 
     assert missing_index.status == "unavailable"
@@ -281,7 +309,9 @@ def test_rejects_index_paths_outside_configured_data_directory(data_dir: Path) -
     assert result.error_code == "invalid_feed_path"
 
 
-def test_loader_caches_results_and_supports_explicit_invalidation(data_dir: Path) -> None:
+def test_loader_caches_results_and_supports_explicit_invalidation(
+    data_dir: Path,
+) -> None:
     write_feed(data_dir, valid_session_envelopes())
     loader = GridDataLoader(data_dir)
     first = loader.load_series("grid-series-1")

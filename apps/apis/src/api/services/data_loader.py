@@ -54,7 +54,9 @@ class GridDataLoader:
     def load_series(self, series_id: str) -> ScoutingSeriesData:
         series_id = series_id.strip()
         if not series_id:
-            return self._unavailable("", "invalid_series_id", "A series identifier is required.")
+            return self._unavailable(
+                "", "invalid_series_id", "A series identifier is required."
+            )
         if series_id in self._cache:
             return self._cache[series_id]
 
@@ -107,7 +109,11 @@ class GridDataLoader:
                         for name, source_name in columns.items()
                     }
                     series_id = normalized.get("series_id", "")
-                    if not series_id or not normalized.get("file") or series_id in index:
+                    if (
+                        not series_id
+                        or not normalized.get("file")
+                        or series_id in index
+                    ):
                         raise ValueError
                     index[series_id] = normalized
                 self._index = index
@@ -116,7 +122,7 @@ class GridDataLoader:
                 "missing_index",
                 "The GRID LoL series index is unavailable.",
             )
-        except (OSError, UnicodeDecodeError, csv.Error, ValueError):
+        except OSError, UnicodeDecodeError, csv.Error, ValueError:
             self._index_error = (
                 "invalid_index",
                 "The GRID LoL series index is invalid or unreadable.",
@@ -166,7 +172,7 @@ class GridDataLoader:
                 for line in feed:
                     try:
                         envelope = json.loads(line)
-                    except (json.JSONDecodeError, UnicodeDecodeError):
+                    except json.JSONDecodeError, UnicodeDecodeError:
                         read_error = True
                         if current is not None:
                             current.broken = True
@@ -184,12 +190,21 @@ class GridDataLoader:
                             current.broken = True
                         continue
                     sequence = envelope.get("sequenceNumber")
-                    starts = any(self._event_type(event) == "grid-started-feed" for event in events)
-                    ends = any(self._event_type(event) == "grid-ended-feed" for event in events)
-                    starts_new_session = current is not None and current.envelope_count > 0 and (
-                        starts
-                        or current.ended
-                        or (sequence == 1 and current.last_sequence is not None)
+                    starts = any(
+                        self._event_type(event) == "grid-started-feed"
+                        for event in events
+                    )
+                    ends = any(
+                        self._event_type(event) == "grid-ended-feed" for event in events
+                    )
+                    starts_new_session = (
+                        current is not None
+                        and current.envelope_count > 0
+                        and (
+                            starts
+                            or current.ended
+                            or (sequence == 1 and current.last_sequence is not None)
+                        )
                     )
                     if current is None:
                         current = _FeedSession(number=len(sessions) + 1)
@@ -224,11 +239,14 @@ class GridDataLoader:
                             state = event.get("seriesState")
                             if state is None:
                                 continue
-                            if not isinstance(state, dict) or state.get("id") != series_id:
+                            if (
+                                not isinstance(state, dict)
+                                or state.get("id") != series_id
+                            ):
                                 active_session.broken = True
                             else:
                                 active_session.latest_full_state = state
-        except (EOFError, OSError, UnicodeDecodeError, ValueError):
+        except EOFError, OSError, UnicodeDecodeError, ValueError:
             read_error = True
             if current is not None:
                 current.broken = True
@@ -241,7 +259,11 @@ class GridDataLoader:
         valid_sessions = 0
         incomplete_sessions = read_error
         for session in sessions:
-            if not session.started or not session.ended or session.latest_full_state is None:
+            if (
+                not session.started
+                or not session.ended
+                or session.latest_full_state is None
+            ):
                 incomplete_sessions = True
                 warnings.append(
                     f"Feed session {session.number} is incomplete and was not used."
@@ -275,9 +297,13 @@ class GridDataLoader:
         if not valid_sessions:
             status: ScoutingDataStatus = "unavailable"
             error_code = "no_valid_session"
-            message = "No complete, valid GRID feed session is available for this series."
+            message = (
+                "No complete, valid GRID feed session is available for this series."
+            )
         elif not games:
-            status = "partial" if incomplete_sessions or not metadata_available else "empty"
+            status = (
+                "partial" if incomplete_sessions or not metadata_available else "empty"
+            )
             error_code = None
             message = "No completed games with usable draft records were found."
         elif incomplete_sessions or not metadata_available:
@@ -316,16 +342,26 @@ class GridDataLoader:
         warnings: list[str] = []
         for game_number, source_game in enumerate(source_games, start=1):
             if not isinstance(source_game, dict):
-                warnings.append(f"Game {game_number} in session {session.number} is malformed.")
+                warnings.append(
+                    f"Game {game_number} in session {session.number} is malformed."
+                )
                 continue
             if source_game.get("finished") is not True:
-                warnings.append(f"Game {game_number} in session {session.number} is unfinished.")
+                warnings.append(
+                    f"Game {game_number} in session {session.number} is unfinished."
+                )
                 continue
 
             game_id = source_game.get("id")
             source_teams = source_game.get("teams")
-            if not isinstance(game_id, str) or not game_id.strip() or not isinstance(source_teams, list):
-                warnings.append(f"Game {game_number} in session {session.number} has missing identifiers.")
+            if (
+                not isinstance(game_id, str)
+                or not game_id.strip()
+                or not isinstance(source_teams, list)
+            ):
+                warnings.append(
+                    f"Game {game_number} in session {session.number} has missing identifiers."
+                )
                 continue
             teams, team_ids, team_warnings = self._normalize_teams(source_teams)
             warnings.extend(
@@ -333,7 +369,9 @@ class GridDataLoader:
                 for warning in team_warnings
             )
             if len(teams) != 2 or len(team_ids) != 2:
-                warnings.append(f"Game {game_number} in session {session.number} has ambiguous teams.")
+                warnings.append(
+                    f"Game {game_number} in session {session.number} has ambiguous teams."
+                )
                 continue
 
             actions, draft_coverage, action_warnings = self._normalize_actions(
@@ -346,12 +384,16 @@ class GridDataLoader:
             winner_ids = {
                 team["id"]
                 for team in source_teams
-                if isinstance(team, dict) and team.get("won") is True and isinstance(team.get("id"), str)
+                if isinstance(team, dict)
+                and team.get("won") is True
+                and isinstance(team.get("id"), str)
             }
             winner_team_id = next(iter(winner_ids)) if len(winner_ids) == 1 else None
             started_at = self._parse_datetime(source_game.get("startedAt"))
             if source_game.get("startedAt") is not None and started_at is None:
-                warnings.append(f"Game {game_number} in session {session.number} has an invalid start time.")
+                warnings.append(
+                    f"Game {game_number} in session {session.number} has an invalid start time."
+                )
 
             games.append(
                 ScoutingGame(
@@ -380,7 +422,11 @@ class GridDataLoader:
                 warnings.append("a team record is malformed")
                 continue
             team_id = source_team.get("id")
-            if not isinstance(team_id, str) or not team_id.strip() or team_id in team_ids:
+            if (
+                not isinstance(team_id, str)
+                or not team_id.strip()
+                or team_id in team_ids
+            ):
                 warnings.append("team identifiers are missing or ambiguous")
                 continue
             team_ids.add(team_id)
@@ -443,14 +489,17 @@ class GridDataLoader:
             )
             if action.action_id in actions_by_id:
                 if actions_by_id[action.action_id] != action:
-                    warnings.append("a repeated draft action identifier has conflicting data")
+                    warnings.append(
+                        "a repeated draft action identifier has conflicting data"
+                    )
                 else:
                     warnings.append("a repeated draft action was ignored")
                 continue
             actions_by_id[action.action_id] = action
 
         actions = sorted(
-            actions_by_id.values(), key=lambda draft_action: draft_action.sequence_number
+            actions_by_id.values(),
+            key=lambda draft_action: draft_action.sequence_number,
         )
         if not actions:
             return [], "missing", warnings or ["draft actions are unavailable"]
@@ -469,7 +518,11 @@ class GridDataLoader:
         )
         if not is_complete and not warnings:
             warnings.append("draft action coverage is incomplete")
-        return actions, "complete" if is_complete and not warnings else "partial", warnings
+        return (
+            actions,
+            "complete" if is_complete and not warnings else "partial",
+            warnings,
+        )
 
     @staticmethod
     def _event_type(event: object) -> str | None:
@@ -490,14 +543,18 @@ class GridDataLoader:
 
     def _has_metadata(self) -> bool:
         metadata_dir = self.data_dir / "meta"
-        return all((metadata_dir / filename).is_file() for filename in OPTIONAL_METADATA_FILES)
+        return all(
+            (metadata_dir / filename).is_file() for filename in OPTIONAL_METADATA_FILES
+        )
 
     @staticmethod
     def _series_metadata(index_entry: dict[str, str]) -> dict:
         return {
             "event": index_entry.get("event") or None,
             "stage": index_entry.get("stage") or None,
-            "scheduled_start": GridDataLoader._parse_datetime(index_entry.get("scheduled_start")),
+            "scheduled_start": GridDataLoader._parse_datetime(
+                index_entry.get("scheduled_start")
+            ),
             "listed_teams": index_entry.get("teams") or None,
         }
 
