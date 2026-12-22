@@ -19,6 +19,9 @@ export const DATA_DRAGON_VERSION = manifest.version;
 export const FRAME_ASSETS = {
   playerCard: `${ASSET_ROOT}/frames/player-card-available.png`,
   playerCardIgl: `${ASSET_ROOT}/frames/player-card-igl.png`,
+  /** Card frames without the "PICKED" badge, for slots still waiting on a pick. */
+  playerCardBlank: `${ASSET_ROOT}/frames/player-card-blank.png`,
+  playerCardIglBlank: `${ASSET_ROOT}/frames/player-card-gold-blank.png`,
   poolBanned: `${ASSET_ROOT}/frames/pool-banned.png`,
   poolPicked: `${ASSET_ROOT}/frames/pool-picked.png`,
   poolLocked: `${ASSET_ROOT}/frames/pool-locked.png`,

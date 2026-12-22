@@ -16,6 +16,7 @@ import {
   TEAM_COLORS,
   teamName,
 } from "../setup-state";
+import { MAP_IMAGE, MAP_SCALE, PLAYABLE_OUTLINE, projectedCircle, toImage, toMap } from "../map-projection";
 
 type MapEditorProps = {
   series: SeriesSetup;
@@ -37,7 +38,18 @@ const FALLBACK_OBJECTIVES: MapLayout["objectives"] = [
 ];
 
 function pathPoints(element: MapElement): string {
-  return [element.position, ...element.path].map((p) => `${p.x},${p.y}`).join(" ");
+  return [element.position, ...element.path]
+    .map((point) => {
+      const p = toImage(point);
+      return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+    })
+    .join(" ");
+}
+
+/** SVG transform that puts a shape drawn in map units at a map point on the picture. */
+function placeAt(point: MapPoint): string {
+  const p = toImage(point);
+  return `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${MAP_SCALE})`;
 }
 
 export default function MapEditor({
@@ -62,13 +74,15 @@ export default function MapEditor({
   function toMapPoint(event: ReactPointerEvent): MapPoint | null {
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect || rect.width === 0) return null;
-    return clampPoint({
-      x: ((event.clientX - rect.left) / rect.width) * 100,
-      y: ((event.clientY - rect.top) / rect.height) * 100,
-    });
+    return clampPoint(
+      toMap({
+        x: ((event.clientX - rect.left) / rect.width) * MAP_IMAGE.width,
+        y: ((event.clientY - rect.top) / rect.height) * MAP_IMAGE.height,
+      }),
+    );
   }
 
-  function handleBackgroundPointerDown(event: ReactPointerEvent<SVGRectElement>) {
+  function handleBackgroundPointerDown(event: ReactPointerEvent<SVGPolygonElement>) {
     if (!editable || playing) return;
     const point = toMapPoint(event);
     if (!point) return;
@@ -119,53 +133,46 @@ export default function MapEditor({
   return (
     <svg
       aria-label={`Map plan for ${series.blue_team} versus ${series.red_team}`}
-      className="block aspect-square w-full touch-none select-none rounded-md"
+      className="block aspect-square w-full touch-none select-none rounded-md bg-[#0a1424]"
       onPointerCancel={endDrag}
       onPointerMove={handlePointerMove}
       onPointerUp={endDrag}
       ref={svgRef}
       role="img"
       style={{ cursor }}
-      viewBox="0 0 100 100"
+      viewBox={`0 0 ${MAP_IMAGE.width} ${MAP_IMAGE.height}`}
     >
-      <defs>
-        <pattern height="5" id="jungle-grid" patternUnits="userSpaceOnUse" width="5">
-          <path d="M5 0H0V5" fill="none" stroke="#2c4a33" strokeWidth="0.15" />
-        </pattern>
-        <radialGradient cx="50%" cy="50%" id="map-glow" r="70%">
-          <stop offset="0%" stopColor="#1d3526" />
-          <stop offset="100%" stopColor="#0f1d15" />
-        </radialGradient>
-      </defs>
+      {/* Terrain: clicks off the playable area only clear the selection. */}
+      <image
+        height={MAP_IMAGE.height}
+        href={MAP_IMAGE.src}
+        onPointerDown={() => editable && !playing && onSelect(null)}
+        preserveAspectRatio="xMidYMid slice"
+        width={MAP_IMAGE.width}
+      />
+      <polygon fill="transparent" onPointerDown={handleBackgroundPointerDown} points={PLAYABLE_OUTLINE} />
 
-      {/* Terrain */}
-      <rect fill="url(#map-glow)" height="100" onPointerDown={handleBackgroundPointerDown} width="100" />
-      <rect fill="url(#jungle-grid)" height="100" pointerEvents="none" width="100" />
+      <g fontWeight="700" pointerEvents="none" style={{ paintOrder: "stroke" }}>
+        {/* Team labels beside each base */}
+        <text fill="#bfdbfe" fontSize="26" stroke="#020617" strokeWidth="6" {...toImage({ x: 3, y: 71 })}>
+          {teamName(series, "team_a")}
+        </text>
+        <text fill="#fecaca" fontSize="26" stroke="#020617" strokeWidth="6" textAnchor="end" {...toImage({ x: 97, y: 31 })}>
+          {teamName(series, "team_b")}
+        </text>
 
-      <g pointerEvents="none">
-        {/* River */}
-        <path d="M2 2 L98 98" stroke="#1f3d5c" strokeLinecap="round" strokeOpacity="0.85" strokeWidth="7" />
-        {/* Lanes */}
-        <g fill="none" stroke="#5b5a45" strokeLinecap="round" strokeLinejoin="round" strokeOpacity="0.85" strokeWidth="3.2">
-          <polyline points="7,80 7,7 80,7" />
-          <polyline points="20,93 93,93 93,20" />
-          <path d="M16 84 L84 16" />
-        </g>
-        {/* Bases */}
-        <path d="M0 100 L0 74 A26 26 0 0 1 26 100 Z" fill="#1e3a8a" fillOpacity="0.55" stroke="#60a5fa" strokeOpacity="0.5" strokeWidth="0.4" />
-        <path d="M100 0 L100 26 A26 26 0 0 1 74 0 Z" fill="#7f1d1d" fillOpacity="0.55" stroke="#f87171" strokeOpacity="0.5" strokeWidth="0.4" />
-        <text fill="#bfdbfe" fontSize="2.6" fontWeight="700" x="2" y="72">{teamName(series, "team_a")}</text>
-        <text fill="#fecaca" fontSize="2.6" fontWeight="700" textAnchor="end" x="98" y="30.5">{teamName(series, "team_b")}</text>
-
-        {/* Objectives */}
-        {objectives.map((objective) => (
-          <g key={objective.name}>
-            <circle cx={objective.position.x} cy={objective.position.y} fill="#3b2f0b" fillOpacity="0.7" r="4" stroke="#fbbf24" strokeOpacity="0.7" strokeWidth="0.35" />
-            <text fill="#fde68a" fontSize="2" textAnchor="middle" x={objective.position.x} y={objective.position.y + 0.7}>
-              {objective.name === "baron" ? "BARON" : "DRAGON"}
-            </text>
-          </g>
-        ))}
+        {/* Objectives: a light ring over the pit in the art */}
+        {objectives.map((objective) => {
+          const p = toImage(objective.position);
+          return (
+            <g key={objective.name}>
+              <polygon fill="#fbbf24" fillOpacity="0.08" points={projectedCircle(objective.position, 4)} stroke="#fbbf24" strokeOpacity="0.8" strokeWidth="2.5" />
+              <text fill="#fde68a" fontSize="15" stroke="#020617" strokeWidth="4" textAnchor="middle" x={p.x} y={p.y - 4.5 * MAP_SCALE}>
+                {objective.name === "baron" ? "BARON" : "DRAGON"}
+              </text>
+            </g>
+          );
+        })}
       </g>
 
       {/* Ward vision */}
@@ -173,17 +180,15 @@ export default function MapEditor({
         {elements
           .filter((element) => element.kind === "ward")
           .map((element) => (
-            <circle
-              cx={element.position.x}
-              cy={element.position.y}
+            <polygon
               fill={TEAM_COLORS[element.team].fill}
-              fillOpacity="0.08"
+              fillOpacity="0.14"
               key={`${element.id}-vision`}
-              r={wardRadius}
+              points={projectedCircle(element.position, wardRadius)}
               stroke={TEAM_COLORS[element.team].stroke}
-              strokeDasharray="1 1"
-              strokeOpacity="0.35"
-              strokeWidth="0.25"
+              strokeDasharray="7 7"
+              strokeOpacity="0.6"
+              strokeWidth="2"
             />
           ))}
       </g>
@@ -199,12 +204,12 @@ export default function MapEditor({
                   fill="none"
                   points={pathPoints(element)}
                   stroke={TEAM_COLORS[element.team].stroke}
-                  strokeDasharray="1.2 0.8"
+                  strokeDasharray="9 6"
                   strokeLinejoin="round"
-                  strokeWidth="0.45"
+                  strokeWidth="3.5"
                 />
                 {element.path.map((point, index) => (
-                  <circle cx={point.x} cy={point.y} fill={TEAM_COLORS[element.team].stroke} key={index} r="0.7" />
+                  <circle fill={TEAM_COLORS[element.team].stroke} key={index} r="0.7" transform={placeAt(point)} />
                 ))}
               </g>
             ))}
@@ -214,17 +219,15 @@ export default function MapEditor({
       {/* Run events */}
       <g pointerEvents="none">
         {events.map((event, index) => (
-          <g key={`${event.tick}-${index}`}>
+          <g key={`${event.tick}-${index}`} transform={placeAt(event.position)}>
             <circle
-              cx={event.position.x}
-              cy={event.position.y}
               fill="none"
               r={event.type === "objective" ? 5 : 3.5}
               stroke={event.winner ? TEAM_COLORS[event.winner].stroke : "#e5e7eb"}
               strokeDasharray={event.type === "standoff" ? "0.8 0.8" : undefined}
               strokeWidth="0.5"
             />
-            <text fill="#f8fafc" fontSize="2.2" textAnchor="middle" x={event.position.x} y={event.position.y - 4.2}>
+            <text fill="#f8fafc" fontSize="2.2" textAnchor="middle" y={-4.2}>
               {event.type === "fight" ? "⚔" : event.type === "objective" ? "★" : "…"}
             </text>
           </g>
@@ -245,7 +248,7 @@ export default function MapEditor({
             onPointerDown={(event) => handleElementPointerDown(event, element)}
             opacity={alive ? 1 : 0.3}
             style={{ cursor: editable && !playing ? (tool.kind === "move" ? "grab" : "pointer") : "default" }}
-            transform={`translate(${x} ${y})`}
+            transform={placeAt({ x, y })}
           >
             {element.kind === "ward" ? (
               <path d="M0 -2 L1.7 0 L0 2 L-1.7 0 Z" fill={colors.fill} stroke={selected ? "#fde68a" : colors.stroke} strokeWidth={selected ? 0.6 : 0.3} />

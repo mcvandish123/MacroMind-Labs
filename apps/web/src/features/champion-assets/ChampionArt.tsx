@@ -33,7 +33,8 @@ export function ChampionSquare({
 }) {
   const art = getChampionArt(name);
   const src = art?.square ?? fallbackUrl;
-  const dimmed = state === "locked" || state === "picked" || state === "banned";
+  // Bans stay bright so their red frame and the champion remain readable.
+  const dimmed = state === "locked" || state === "picked";
   return (
     <span
       className={`relative inline-block shrink-0 overflow-hidden ${state === "available" ? "rounded-[3px] border-2 border-teal-300/70 bg-[#091425]" : ""}`}
@@ -41,7 +42,14 @@ export function ChampionSquare({
       title={`${name} · ${STATE_LABELS[state]}`}
     >
       {state !== "available" && (
-        <Image alt="" aria-hidden="true" className="pointer-events-none select-none" fill sizes={`${size}px`} src={POOL_FRAMES[state]} />
+        <Image
+          alt=""
+          aria-hidden="true"
+          className={`pointer-events-none select-none ${state === "banned" ? "brightness-[1.8] saturate-150" : ""}`}
+          fill
+          sizes={`${size}px`}
+          src={POOL_FRAMES[state]}
+        />
       )}
       <span className={`absolute ${state === "available" ? "inset-0" : "inset-[7%]"} overflow-hidden`}>
         {src ? (
@@ -103,7 +111,7 @@ function LaneFill({ role }: { role: string }) {
 
 /**
  * Draft-board player card: player photo, vertical name, picked champion's loading art.
- * The frame image carries the "PICKED" badge, so an open slot covers it with a pick button.
+ * Only a picked slot shows the frame with the "PICKED" badge; an open slot uses the blank frame and a pick button.
  */
 export function PlayerCard({
   playerName,
@@ -160,7 +168,15 @@ export function PlayerCard({
         className="pointer-events-none select-none"
         fill
         sizes="170px"
-        src={igl ? FRAME_ASSETS.playerCardIgl : FRAME_ASSETS.playerCard}
+        src={
+          igl
+            ? championName
+              ? FRAME_ASSETS.playerCardIgl
+              : FRAME_ASSETS.playerCardIglBlank
+            : championName
+              ? FRAME_ASSETS.playerCard
+              : FRAME_ASSETS.playerCardBlank
+        }
       />
       {/* Lane box, top right, as in the prototype. */}
       <span

@@ -44,3 +44,12 @@
 - **Result:** Benjamin's Series Setup tests also passed against Supabase in a temporary schema. In the browser, a series with a scenario, notes and a run result was still there after an API restart.
 - **Time saved:** Not measured
 - **PR:** [#14](https://github.com/mcvandish123/MacroMind-Labs/pull/14)
+
+### 2026-12-22 · Benjamin Asjali · Series Setup map and layout polish (issue pending)
+- **Tool:** Claude Code (Claude Opus 5.5) in PyCharm, using headless Chrome to check the page
+- **Asked:** Replace the drawn map with a real Summoner's Rift map, remove the status banner and series summary bar, and give every dropdown a modern style that fits the site.
+- **Produced:** `apps/web/src/app/series-setup/map-projection.ts`, the map image layer in `components/MapEditor.tsx`, Riot's legal notice under the map, Edit settings moved to the page header in `SeriesSetupBoard.tsx`, a shared `<select>` style in `apps/web/src/app/globals.css`, and the minimap download in `apps/web/scripts/fetch-champion-assets.mjs`.
+- **Changed:** Benjamin first supplied a 3D map render from the League of Legends wiki, and Claude fitted it with a perspective mapping. The wiki file page gave no source or licence for the image, so Benjamin switched to Riot's official Data Dragon minimap (`map11.png`), and the wiki image was removed. Success messages no longer show; errors still do.
+- **Result:** Baron and Dragon land on their pits, and screen positions convert back to the exact map coordinates. ESLint and the TypeScript check passed for the changed files, with no console errors in the browser. Champion icons, paths and a run on the new map were not checked in the browser because no series had a scenario.
+- **Time saved:** Not measured
+- **PR:** Not opened yet (design/planner)

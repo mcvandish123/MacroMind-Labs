@@ -30,7 +30,6 @@ type ChampionPoolsPanelProps = {
   gridTeams: GridTeam[] | null;
   gridTeamsError: boolean;
   gridTeamIds: Record<TeamId, string | null>;
-  onGridTeamChange: (teamId: TeamId, gridTeamId: string | null) => void;
   /** Reports each team's loaded GRID lineup so the draft board can name players. */
   onPoolsChange?: (teamId: TeamId, pools: TeamPools | null) => void;
 };
@@ -98,7 +97,6 @@ function TeamRolePool({
   gridTeams,
   gridTeamsError,
   gridTeamId,
-  onGridTeamChange,
   query,
   onPoolsChange,
 }: {
@@ -112,7 +110,6 @@ function TeamRolePool({
   gridTeams: GridTeam[] | null;
   gridTeamsError: boolean;
   gridTeamId: string | null;
-  onGridTeamChange: (teamId: TeamId, gridTeamId: string | null) => void;
   query: string;
   onPoolsChange?: (teamId: TeamId, pools: TeamPools | null) => void;
 }) {
@@ -144,7 +141,7 @@ function TeamRolePool({
     : !gridTeams
       ? "Loading GRID teams…"
       : !gridTeamId
-        ? "No GRID team matches this name. Choose one to see its player pools."
+        ? "No GRID team matches this team name, so player pools aren't available."
         : !current
           ? "Loading player pools…"
           : !pools
@@ -154,17 +151,6 @@ function TeamRolePool({
   return (
     <section className="py-1">
       <h3 className="truncate font-display text-xs font-bold uppercase tracking-[0.22em] text-teal-300" title={teamName}>{teamName}</h3>
-      {gridTeams && (
-        <select
-          aria-label={`GRID team for ${teamName}`}
-          className="mt-1.5 w-full rounded border border-slate-700 bg-[#050d19] px-1.5 py-1 text-[10px] text-slate-200 focus-visible:outline-2 focus-visible:outline-teal-300"
-          onChange={(event) => onGridTeamChange(teamId, event.target.value || null)}
-          value={resolvedGridTeamId}
-        >
-          <option value="">Choose GRID team</option>
-          {gridTeams.map((team) => <option key={team.team_id} value={team.team_id}>{team.name}</option>)}
-        </select>
-      )}
       <ul className="mt-2 space-y-1.5">
         {DRAFT_ROLES.map((role) => {
           const pick = getRolePick(draft, teamId, role);
@@ -187,7 +173,7 @@ function TeamRolePool({
           const warning = player && getPoolWarning(player, Boolean(pick), draft, completedGames, fearless, bestOf);
           const smallSample = player?.confidence === "insufficient_data" || player?.confidence === "low";
           return (
-            <li className="border-t border-slate-800/80 pt-1.5 text-[10px]" key={role}>
+            <li className="pt-1.5 text-[10px]" key={role}>
               <div className="flex items-center justify-between gap-2">
                 <span className="flex min-w-0 items-center gap-1 truncate uppercase tracking-wider text-slate-300">
                   <LaneIcon role={role} size={12} />
@@ -268,7 +254,6 @@ export default function ChampionPoolsPanel({
   gridTeams,
   gridTeamsError,
   gridTeamIds,
-  onGridTeamChange,
   onPoolsChange,
 }: ChampionPoolsPanelProps) {
   const [query, setQuery] = useState("");
@@ -318,7 +303,7 @@ export default function ChampionPoolsPanel({
 
   return (
     <section aria-labelledby="remaining-pools-title" className="min-w-0 rounded-xl border border-amber-300/35 bg-[#071321] p-3 shadow-lg shadow-black/20">
-      <header className="mb-3 border-b border-slate-800 pb-3">
+      <header className="mb-3 pb-3">
         <p className="text-[9px] font-semibold uppercase tracking-[0.28em] text-teal-300">Observed in GRID games</p>
         <h2 className="mt-1 font-display text-sm font-bold uppercase tracking-wider text-amber-100" id="remaining-pools-title">Remaining pools</h2>
         <label className="sr-only" htmlFor="pool-champion-search">Search champions</label>
@@ -345,7 +330,6 @@ export default function ChampionPoolsPanel({
             gridTeamsError={gridTeamsError}
             gridTeamId={gridTeamIds[teamId]}
             key={`${teamId}-${teamName}`}
-            onGridTeamChange={onGridTeamChange}
             onPoolsChange={onPoolsChange}
             query={query}
             teamId={teamId}
