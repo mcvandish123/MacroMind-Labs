@@ -2,11 +2,14 @@
 
 
 import NavBar from "@/components/NavBar";
-import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import GameSummaryPanel from "./GameSummaryPanel";
+import ConfidenceBadge from "./ConfidenceBadge";
 import { api } from "@/services/api";
 import type {
+  ChampionCatalogItem,
   ChampionObservation,
   RecentChampionChange,
   ScoutingConfidenceTier,
@@ -15,7 +18,10 @@ import type {
   ScoutingSide,
   ScoutingTeamOption,
   ScoutingTeamsResponse,
+  PlannerDraft,
+  Series,
 } from "@/services/api";
+import { matchGridTeam } from "@/app/series-planner/planner-state";
 
 const EMPTY_TEAMS: ScoutingTeamOption[] = [];
 const SCORE_PATTERN = /^\d{1,3}-\d{1,3}$/;
@@ -38,36 +44,6 @@ function confidenceLabel(tier: ScoutingConfidenceTier): string {
   }
 }
 
-function confidenceClasses(tier: ScoutingConfidenceTier): string {
-  switch (tier) {
-    case "high":
-      return "border-emerald-400/50 bg-emerald-400/10 text-emerald-200";
-    case "medium":
-      return "border-sky-400/50 bg-sky-400/10 text-sky-200";
-    case "low":
-      return "border-amber-300/50 bg-amber-300/10 text-amber-100";
-    default:
-      return "border-slate-500/60 bg-slate-700/40 text-slate-200";
-  }
-}
-
-function ConfidenceIndicator({
-  tier,
-  sampleSize,
-}: {
-  tier: ScoutingConfidenceTier;
-  sampleSize: number;
-}) {
-  return (
-    <span
-      aria-label={`${confidenceLabel(tier)} based on ${sampleSize} eligible games; this is not a probability`}
-      className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider ${confidenceClasses(tier)}`}
-      title={`Sample-size tier, not calibrated statistical certainty. n=${sampleSize}`}
-    >
-      {confidenceLabel(tier)} · n={sampleSize}
-    </span>
-  );
-}
 
 function ObservationList({
   title,
@@ -196,8 +172,8 @@ function ScoutingPanel({
         </div>
         {report ? (
           <div className="flex flex-wrap gap-2">
-            <ConfidenceIndicator tier={report.pick_confidence.tier} sampleSize={report.pick_confidence.sample_size} />
-            <ConfidenceIndicator tier={report.ban_confidence.tier} sampleSize={report.ban_confidence.sample_size} />
+            <ConfidenceBadge tier={report.pick_confidence.tier} sampleSize={report.pick_confidence.sample_size} />
+            <ConfidenceBadge tier={report.ban_confidence.tier} sampleSize={report.ban_confidence.sample_size} />
           </div>
         ) : null}
       </header>
@@ -291,8 +267,22 @@ function directoryMessage(response: ScoutingTeamsResponse): string {
   return response.message ?? "GRID team selection is unavailable.";
 }
 
-export default function ScoutReport() {
+type SeriesContextResult = {
+  seriesId: number;
+  series: Series | null;
+  draft: PlannerDraft | null;
+  error: string | null;
+};
+
+export default function ScoutReport({
+  initialSeriesId,
+  invalidSeriesId,
+}: {
+  initialSeriesId: number | null;
+  invalidSeriesId: boolean;
+}) {
   const [teamsResponse, setTeamsResponse] = useState<ScoutingTeamsResponse | null>(null);
+  const [championCatalog, setChampionCatalog] = useState<ChampionCatalogItem[]>([]);
   const [teamsLoading, setTeamsLoading] = useState(true);
   const [teamsError, setTeamsError] = useState<string | null>(null);
   const [primaryTeamId, setPrimaryTeamId] = useState("");
@@ -300,6 +290,7 @@ export default function ScoutReport() {
   const [side, setSide] = useState<ScoutingSide | "">("");
   const [gameNumber, setGameNumber] = useState("");
   const [scoreBefore, setScoreBefore] = useState("");
+  const [seriesContextResult, setSeriesContextResult] = useState<SeriesContextResult | null>(null);
   const [reportData, setReportData] = useState<{
     key: string;
     reports: { primary: ScoutingReportResponse; opponent: ScoutingReportResponse };
@@ -307,30 +298,112 @@ export default function ScoutReport() {
   const [reportRequestError, setReportRequestError] = useState<{ key: string; message: string } | null>(null);
 
   const teams = teamsResponse?.teams ?? EMPTY_TEAMS;
+  const seriesContext = seriesContextResult?.seriesId === initialSeriesId ? seriesContextResult : null;
+  const series = seriesContext?.series ?? null;
+  const plannerDraft = seriesContext?.draft ?? null;
+  const seriesContextLoading = initialSeriesId !== null && seriesContext === null;
   const primaryTeam = teams.find((team) => team.team_id === primaryTeamId);
   const opponentTeam = teams.find((team) => team.team_id === opponentTeamId);
 
   useEffect(() => {
     let active = true;
-    api.getScoutingTeams()
-      .then((response) => {
-        if (!active) return;
-        setTeamsResponse(response);
-        const cloud9 = response.teams.find((team) => /cloud\s*9/i.test(team.name ?? ""));
-        const firstChoice = cloud9 ?? response.teams[0];
-        const secondChoice = response.teams.find((team) => team.team_id !== firstChoice?.team_id);
+    const loadDirectoryAndSeries = async () => {
+      const [directoryResult, seriesResult, championsResult] = await Promise.allSettled([
+        api.getScoutingTeams(),
+        initialSeriesId === null ? Promise.resolve(null) : api.getSeries(initialSeriesId),
+        api.getChampions(),
+      ]);
+      if (!active) return;
+
+      const directory = directoryResult.status === "fulfilled" ? directoryResult.value : null;
+      setChampionCatalog(championsResult.status === "fulfilled" ? championsResult.value.champions : []);
+      if (directory) {
+        setTeamsResponse(directory);
+      } else {
+        setTeamsError(
+          directoryResult.status === "rejected" && directoryResult.reason instanceof Error
+            ? directoryResult.reason.message
+            : "Unable to load GRID team choices.",
+        );
+      }
+      setTeamsLoading(false);
+
+      const setDefaultTeams = () => {
+        const options = directory?.teams ?? [];
+        const cloud9 = options.find((team) => /cloud\s*9/i.test(team.name ?? ""));
+        const firstChoice = cloud9 ?? options[0];
+        const secondChoice = options.find((team) => team.team_id !== firstChoice?.team_id);
         setPrimaryTeamId(firstChoice?.team_id ?? "");
         setOpponentTeamId(secondChoice?.team_id ?? "");
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        setTeamsError(error instanceof Error ? error.message : "Unable to load GRID team choices.");
-      })
-      .finally(() => {
-        if (active) setTeamsLoading(false);
+      };
+
+      if (initialSeriesId === null) {
+        setDefaultTeams();
+        return;
+      }
+      if (seriesResult.status === "rejected" || !seriesResult.value) {
+        const error = seriesResult.status === "rejected" && seriesResult.reason instanceof Error
+          ? seriesResult.reason.message
+          : "The requested series could not be found.";
+        setSeriesContextResult({ seriesId: initialSeriesId, series: null, draft: null, error });
+        setDefaultTeams();
+        return;
+      }
+
+      const loadedSeries = seriesResult.value;
+      let savedDraft: PlannerDraft | null = null;
+      let draftError: string | null = null;
+      try {
+        savedDraft = await api.getPlannerDraft(initialSeriesId);
+      } catch (error) {
+        draftError = error instanceof Error ? error.message : "Saved draft storage is unavailable.";
+      }
+      if (!active) return;
+
+      const teamAId = loadedSeries.team_a_grid_id ?? (
+        directory ? matchGridTeam(loadedSeries.blue_team, directory.teams)?.team_id : undefined
+      ) ?? "";
+      const teamBId = loadedSeries.team_b_grid_id ?? (
+        directory ? matchGridTeam(loadedSeries.red_team, directory.teams)?.team_id : undefined
+      ) ?? "";
+      setPrimaryTeamId(teamAId);
+      setOpponentTeamId(teamBId);
+      if (savedDraft) {
+        const score = savedDraft.main.completed_games.reduce(
+          (current, game) => ({ ...current, [game.winner]: current[game.winner] + 1 }),
+          { team_a: 0, team_b: 0 },
+        );
+        setGameNumber(String(savedDraft.main.draft.game_number));
+        setScoreBefore(`${score.team_a}-${score.team_b}`);
+        setSide(savedDraft.main.draft.team_sides?.team_a ?? "");
+      }
+      setSeriesContextResult({
+        seriesId: initialSeriesId,
+        series: loadedSeries,
+        draft: savedDraft,
+        error: draftError,
       });
+    };
+    void loadDirectoryAndSeries();
     return () => { active = false; };
-  }, []);
+  }, [initialSeriesId]);
+
+  const refreshPlannerDraft = useCallback(async () => {
+    if (initialSeriesId === null) return;
+    const latestDraft = await api.getPlannerDraft(initialSeriesId);
+    setSeriesContextResult((current) =>
+      current?.seriesId === initialSeriesId ? { ...current, draft: latestDraft, error: null } : current,
+    );
+    if (latestDraft) {
+      const score = latestDraft.main.completed_games.reduce(
+        (current, game) => ({ ...current, [game.winner]: current[game.winner] + 1 }),
+        { team_a: 0, team_b: 0 },
+      );
+      setGameNumber(String(latestDraft.main.draft.game_number));
+      setScoreBefore(`${score.team_a}-${score.team_b}`);
+      setSide(latestDraft.main.draft.team_sides?.team_a ?? "");
+    }
+  }, [initialSeriesId]);
 
   const filterError = useMemo(() => {
     if (gameNumber && (!GAME_NUMBER_PATTERN.test(gameNumber) || !Number.isSafeInteger(Number(gameNumber)))) {
@@ -417,7 +490,10 @@ export default function ScoutReport() {
       <div aria-hidden="true" className="pointer-events-none absolute -left-24 top-32 h-72 w-72 rounded-full bg-[#4aa6e5]/10 blur-[100px]" />
       <div aria-hidden="true" className="pointer-events-none absolute -right-20 top-[38rem] h-80 w-80 rounded-full bg-[#c8aa6e]/10 blur-[110px]" />
       <div className="relative">
-        <NavBar current="scouting" />
+        <NavBar
+          current="scouting"
+          hrefs={initialSeriesId !== null ? { "series-planner": `/series-planner?seriesId=${initialSeriesId}` } : undefined}
+        />
 
         <div className="mx-auto max-w-[1279px] space-y-6 px-4 py-7 sm:px-6 sm:py-9 lg:px-8">
           <section aria-labelledby="scout-title" className="flex flex-wrap items-end justify-between gap-4">
@@ -432,6 +508,37 @@ export default function ScoutReport() {
               GRID historical data
             </span>
           </section>
+
+          {series ? (
+            <section aria-label="Current series" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-teal-300/40 bg-teal-950/20 px-4 py-3">
+              <p className="text-sm font-semibold text-teal-100">
+                Series {series.id} · {series.blue_team} vs {series.red_team}
+              </p>
+              <Link
+                className="rounded border border-teal-300/40 px-3 py-1.5 text-xs font-semibold text-teal-100 hover:bg-teal-950/40 focus-visible:outline-2 focus-visible:outline-teal-300"
+                href={`/series-planner?seriesId=${series.id}`}
+              >
+                Back to Series Planner
+              </Link>
+            </section>
+          ) : null}
+          {seriesContextLoading ? (
+            <p className="rounded border border-slate-800 bg-[#091428]/80 px-4 py-3 text-xs text-slate-300" role="status">
+              Loading series {initialSeriesId} and its saved draft…
+            </p>
+          ) : null}
+          {invalidSeriesId ? (
+            <p className="rounded border border-amber-300/40 bg-amber-950/20 px-4 py-3 text-xs leading-5 text-amber-100" role="alert">
+              The seriesId parameter is invalid. Choose teams manually to continue.
+            </p>
+          ) : null}
+          {seriesContext?.error ? (
+            <p className="rounded border border-amber-300/40 bg-amber-950/20 px-4 py-3 text-xs leading-5 text-amber-100" role="alert">
+              {seriesContext.series
+                ? `The series loaded, but its saved draft could not be read: ${seriesContext.error}`
+                : `Series ${initialSeriesId} could not be loaded. Choose teams manually to continue: ${seriesContext.error}`}
+            </p>
+          ) : null}
 
           <section aria-label="Report controls" className="rounded-lg border border-[#785A28]/60 bg-[#091428]/90 p-4 shadow-lg shadow-black/20 sm:p-5">
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
@@ -516,12 +623,26 @@ export default function ScoutReport() {
             ) : null}
           </section>
 
-          <section aria-label="Scouting reports and official game summaries" className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <section aria-label="Scouting reports and official game summaries" className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
             <div aria-label="Side-by-side historical reports" className="grid items-start gap-5 lg:grid-cols-2">
               <ScoutingPanel error={reportsError} loading={reportsLoading} report={reports.primary} team={primaryTeam} />
               <ScoutingPanel error={reportsError} loading={reportsLoading} report={reports.opponent} team={opponentTeam} />
             </div>
-            <GameSummaryPanel />
+            <GameSummaryPanel
+              championCatalog={championCatalog}
+              completedGames={plannerDraft?.main.completed_games ?? []}
+              gridTeamIds={{
+                team_a: series?.team_a_grid_id ?? (primaryTeamId || null),
+                team_b: series?.team_b_grid_id ?? (opponentTeamId || null),
+              }}
+              loading={seriesContextLoading}
+              onRefresh={refreshPlannerDraft}
+              seriesId={series?.id ?? null}
+              teamNames={{
+                team_a: series?.blue_team ?? (primaryTeam?.name || primaryTeamId || "Team A"),
+                team_b: series?.red_team ?? (opponentTeam?.name || opponentTeamId || "Team B"),
+              }}
+            />
           </section>
 
           <p className="pb-4 text-center text-[10px] leading-5 text-slate-600">

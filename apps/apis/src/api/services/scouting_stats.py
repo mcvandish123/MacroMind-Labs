@@ -1,18 +1,24 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 from api.schemas.scouting import (
     ChampionObservation,
     DraftKind,
     FearlessFallbackAnalysis,
+    HeadToHead,
+    MatchupTeamInsights,
+    MatchupTeamSlice,
     RecentChampionChange,
     RecentChanges,
     ScoutingConfidence,
     ScoutingCoverage,
     ScoutingGame,
+    ScoutingMatchup,
     ScoutingReport,
     ScoutingReportFilters,
     ScoutingSampleCounts,
+    ScoutingSeriesData,
     ScoutingTeam,
     ScoutingTeamOption,
     ScoutingTeamsResponse,
@@ -24,12 +30,17 @@ MEDIUM_CONFIDENCE_SAMPLE = 20
 HIGH_CONFIDENCE_SAMPLE = 50
 RECENT_PERIOD_SIZE = 10
 MINIMUM_COMPARISON_SAMPLE = 5
+RECENT_WINDOW_DAYS = 180
 
 METHODOLOGY = [
     "A champion count is the number of distinct qualifying team-games containing that pick or team-issued ban.",
     "Pick and ban rates use only filtered team-games with complete draft coverage; partial and missing drafts are excluded.",
     "Rates are proportions from 0 to 1; each observation includes its numerator, denominator, and eligible-game sample size.",
     "Confidence tiers describe eligible sample size, not calibrated statistical certainty: fewer than 5 is insufficient, 5–19 Low, 20–49 Medium, and 50+ High.",
+    "Each pick and ban rate includes a 95% Wilson score interval calculated from complete team-games.",
+    "Matchup context uses the requested game number and side; if fewer than 5 complete drafts match, the overall slice is shown instead.",
+    "Recent confidence counts complete team-games within 180 days of the latest dated game in the indexed GRID dataset.",
+    "Head-to-head confidence describes the number of games between the two teams with known winners.",
     "Pre-game scores count only earlier numbered games in the same series with known results; unknown score histories are not guessed.",
     "Recent changes compare the latest 10 dated eligible games with the immediately preceding 10; changes are suppressed unless both periods contain at least 5 games.",
 ]
@@ -116,35 +127,20 @@ class ScoutingStatsService:
             message=message,
         )
 
-    def get_report(
+    def _load_series_data(
         self,
-        team_id: str,
-        *,
-        side: str | None = None,
-        game_number: int | None = None,
-        score_before: str | None = None,
-    ) -> ScoutingReport:
-        team_id = team_id.strip()
-        filters = ScoutingReportFilters(
-            side=side,
-            game_number=game_number,
-            score_before=score_before,
-        )
+    ) -> tuple[list[str], list[ScoutingSeriesData], list[ScoutingSeriesData], list[str]]:
         series_ids = self.provider.list_series_ids()
         loaded = [self.provider.load_series(series_id) for series_id in series_ids]
         valid_series = [series for series in loaded if series.valid_session_count > 0]
         warnings = list(dict.fromkeys(warning for series in loaded for warning in series.warnings))[:20]
+        return series_ids, loaded, valid_series, warnings
 
-        if not series_ids or not valid_series:
-            return self._empty_report(
-                team_id,
-                filters,
-                status="unavailable",
-                series_count=len(series_ids),
-                warnings=warnings,
-                message="No complete, valid GRID series data is available for scouting.",
-            )
-
+    def _load_team_games(
+        self,
+        team_id: str,
+        valid_series: list[ScoutingSeriesData],
+    ) -> tuple[str | None, list[_TeamGame]]:
         games_by_series: dict[str, dict[str, ScoutingGame]] = defaultdict(dict)
         team_name: str | None = None
         for series in valid_series:
@@ -156,13 +152,18 @@ class ScoutingStatsService:
                 existing = games_by_series[series.series_id].get(game.game_id)
                 if existing is None or game.session_number > existing.session_number:
                     games_by_series[series.series_id][game.game_id] = game
+        return team_name, self._with_pre_game_scores(team_id, games_by_series)
 
-        team_games = self._with_pre_game_scores(team_id, games_by_series)
-        side_unknown = sum(entry.team.side is None for entry in team_games)
-        score_unknown = sum(entry.score_before is None for entry in team_games)
+    @staticmethod
+    def _slice(
+        entries: list[_TeamGame],
+        side: str | None,
+        game_number: int | None,
+        score_before: str | None,
+    ) -> tuple[list[_TeamGame], list[_TeamGame], list[str]]:
         eligible_by_filter = [
             entry
-            for entry in team_games
+            for entry in entries
             if game_number is None or entry.game.game_number == game_number
         ]
         unsupported_fields = ["fearless_fallback"]
@@ -178,11 +179,47 @@ class ScoutingStatsService:
         filtered_games = [
             entry
             for entry in side_filtered
-            if score_before is None or self._format_score(entry.score_before) == score_before
+            if score_before is None or ScoutingStatsService._format_score(entry.score_before) == score_before
         ]
         complete_games = [
             entry for entry in filtered_games if entry.game.draft_coverage == "complete"
         ]
+        return filtered_games, complete_games, unsupported_fields
+
+    def get_report(
+        self,
+        team_id: str,
+        *,
+        side: str | None = None,
+        game_number: int | None = None,
+        score_before: str | None = None,
+    ) -> ScoutingReport:
+        team_id = team_id.strip()
+        filters = ScoutingReportFilters(
+            side=side,
+            game_number=game_number,
+            score_before=score_before,
+        )
+        series_ids, loaded, valid_series, warnings = self._load_series_data()
+        if not series_ids or not valid_series:
+            return self._empty_report(
+                team_id,
+                filters,
+                status="unavailable",
+                series_count=len(series_ids),
+                warnings=warnings,
+                message="No complete, valid GRID series data is available for scouting.",
+            )
+
+        team_name, team_games = self._load_team_games(team_id, valid_series)
+        filtered_games, complete_games, unsupported_fields = self._slice(
+            team_games,
+            side,
+            game_number,
+            score_before,
+        )
+        side_unknown = sum(entry.team.side is None for entry in team_games)
+        score_unknown = sum(entry.score_before is None for entry in team_games)
         coverage = ScoutingCoverage(
             indexed_series=len(series_ids),
             series_with_valid_sessions=len(valid_series),
@@ -242,6 +279,139 @@ class ScoutingStatsService:
             methodology=METHODOLOGY,
         )
 
+    def get_matchup(
+        self,
+        team_a_id: str,
+        team_b_id: str,
+        *,
+        game_number: int | None = None,
+        team_a_side: str | None = None,
+    ) -> ScoutingMatchup:
+        team_a_id = team_a_id.strip()
+        team_b_id = team_b_id.strip()
+        series_ids, _, valid_series, warnings = self._load_series_data()
+        team_a_name, team_a_games = self._load_team_games(team_a_id, valid_series)
+        team_b_name, team_b_games = self._load_team_games(team_b_id, valid_series)
+        latest_date = max(
+            (
+                self._as_utc(game.started_at)
+                for series in valid_series
+                for game in series.games
+                if game.started_at is not None
+            ),
+            default=None,
+        )
+        team_b_side = {"blue": "red", "red": "blue"}.get(team_a_side)
+        team_a = self._matchup_team(
+            team_a_id,
+            team_a_name,
+            team_a_games,
+            side=team_a_side,
+            game_number=game_number,
+            latest_date=latest_date,
+        )
+        team_b = self._matchup_team(
+            team_b_id,
+            team_b_name,
+            team_b_games,
+            side=team_b_side,
+            game_number=game_number,
+            latest_date=latest_date,
+        )
+        head_to_head_games = [
+            entry
+            for entry in team_a_games
+            if entry.opponent.team_id == team_b_id
+            and entry.game.winner_team_id in {team_a_id, team_b_id}
+        ]
+        head_to_head = HeadToHead(
+            games=len(head_to_head_games),
+            team_a_wins=sum(entry.game.winner_team_id == team_a_id for entry in head_to_head_games),
+            team_b_wins=sum(entry.game.winner_team_id == team_b_id for entry in head_to_head_games),
+            confidence=self._confidence(len(head_to_head_games)),
+        )
+        shown_a = team_a.overall if team_a.context_fallback else team_a.context
+        shown_b = team_b.overall if team_b.context_fallback else team_b.context
+
+        if not series_ids or not valid_series:
+            status = "unavailable"
+            warnings.append("No complete, valid GRID series data is available for scouting.")
+        elif not team_a_games or not team_b_games:
+            status = "empty"
+            warnings.append("One or both GRID team identifiers have no matching game history.")
+        elif any(
+            series.status != "available"
+            or any(game.draft_coverage != "complete" for game in series.games)
+            for series in valid_series
+        ):
+            status = "partial"
+        else:
+            status = "available"
+
+        return ScoutingMatchup(
+            status=status,
+            game_number=game_number,
+            team_a=team_a,
+            team_b=team_b,
+            head_to_head=head_to_head,
+            matchup_confidence=self._confidence(
+                min(shown_a.confidence.sample_size, shown_b.confidence.sample_size)
+            ),
+            warnings=list(dict.fromkeys(warnings))[:20],
+            methodology=METHODOLOGY,
+        )
+
+    def _matchup_team(
+        self,
+        team_id: str,
+        team_name: str | None,
+        entries: list[_TeamGame],
+        *,
+        side: str | None,
+        game_number: int | None,
+        latest_date: datetime | None,
+    ) -> MatchupTeamInsights:
+        context_filtered, context_games, _ = self._slice(entries, side, game_number, None)
+        overall_filtered, overall_games, _ = self._slice(entries, None, None, None)
+        context = self._matchup_slice(context_games, context_filtered)
+        overall = self._matchup_slice(overall_games, overall_filtered)
+        recent_start = latest_date - timedelta(days=RECENT_WINDOW_DAYS) if latest_date else None
+        recent_games = [
+            entry
+            for entry in entries
+            if entry.game.draft_coverage == "complete"
+            and entry.game.started_at is not None
+            and recent_start is not None
+            and self._as_utc(entry.game.started_at) >= recent_start
+        ]
+        return MatchupTeamInsights(
+            team_id=team_id,
+            team_name=team_name,
+            side=side,
+            context=context,
+            overall=overall,
+            recent_confidence=self._confidence(len(recent_games)),
+            context_fallback=context.confidence.sample_size < MINIMUM_CONFIDENCE_SAMPLE,
+        )
+
+    def _matchup_slice(
+        self,
+        complete_games: list[_TeamGame],
+        filtered_games: list[_TeamGame],
+    ) -> MatchupTeamSlice:
+        return MatchupTeamSlice(
+            picks=self._observations(complete_games, "pick")[:10],
+            bans=self._observations(complete_games, "ban")[:10],
+            confidence=self._confidence(len(complete_games)),
+            filter_matched_team_games=len(filtered_games),
+        )
+
+    @staticmethod
+    def _as_utc(value: datetime) -> datetime:
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
+
     @staticmethod
     def _with_pre_game_scores(
         team_id: str,
@@ -296,11 +466,26 @@ class ScoutingStatsService:
                 count=count,
                 denominator=denominator,
                 rate=count / denominator if denominator else 0,
+                rate_low=cls._wilson(count, denominator)[0],
+                rate_high=cls._wilson(count, denominator)[1],
                 sample_size=denominator,
                 confidence=confidence,
             )
             for champion_id, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
         ]
+
+    @staticmethod
+    def _wilson(count: int, denominator: int, z: float = 1.96) -> tuple[float, float]:
+        if denominator <= 0:
+            return 0.0, 0.0
+        rate = count / denominator
+        z_squared = z * z
+        divisor = 1 + z_squared / denominator
+        center = (rate + z_squared / (2 * denominator)) / divisor
+        margin = z * (
+            rate * (1 - rate) / denominator + z_squared / (4 * denominator * denominator)
+        ) ** 0.5 / divisor
+        return max(0.0, center - margin), min(1.0, center + margin)
 
     @staticmethod
     def _confidence(sample_size: int) -> ScoutingConfidence:

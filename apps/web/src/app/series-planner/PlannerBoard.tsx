@@ -6,9 +6,8 @@ import NavBar from "@/components/NavBar";
 
 import ChampionPicker from "./components/ChampionPicker";
 import ChampionPoolsPanel from "./components/ChampionPoolsPanel";
+import ScoutingInsightsPanel from "./components/ScoutingInsightsPanel";
 import { ChampionSquare, PlayerCard } from "@/features/champion-assets/ChampionArt";
-import { getScoutingSummaryConfidence } from "@/features/scouting/summary-confidence";
-import { upsertScoutingSummary } from "@/features/scouting/summary-store";
 import {
   createEmptyDraft,
   createEmptyScenarioSnapshots,
@@ -21,6 +20,8 @@ import {
   getTeamBanCount,
   getTeamPickCount,
   isCurrentDraftActionResponse,
+  matchGridTeam,
+  restorePlannerSnapshot,
   SCENARIO_BRANCHES,
   type DraftRole,
   type ScenarioBranch,
@@ -33,6 +34,8 @@ import type {
   DraftAction,
   DraftBranch,
   DraftState,
+  GridTeam,
+  PlannerDraft,
   Series,
   SeriesScore,
   TeamId,
@@ -232,6 +235,14 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
   const [completionPending, setCompletionPending] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "success" | "error"; message: string } | null>(null);
   const [teamPools, setTeamPools] = useState<Record<TeamId, TeamPools | null>>({ team_a: null, team_b: null });
+  const [gridTeams, setGridTeams] = useState<GridTeam[] | null>(null);
+  const [gridTeamsError, setGridTeamsError] = useState(false);
+  const [gridTeamOverrides, setGridTeamOverrides] = useState<Partial<Record<TeamId, string | null>>>({});
+  const gridTeamSaveVersion = useRef(0);
+  const seriesLoadVersion = useRef(0);
+  const draftPersistenceSeriesId = useRef<number | null>(null);
+  const draftSaveVersion = useRef(0);
+  const draftSaveQueue = useRef<Promise<void>>(Promise.resolve());
   // In-game leader per team, chosen by the coach; kept for the whole series.
   const [iglRoles, setIglRoles] = useState<Record<TeamId, DraftRole | null>>({ team_a: null, team_b: null });
   const toggleIgl = useCallback((teamId: TeamId, role: DraftRole) => {
@@ -239,6 +250,27 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
   }, []);
   const handlePoolsChange = useCallback((teamId: TeamId, pools: TeamPools | null) => {
     setTeamPools((previous) => (previous[teamId] === pools ? previous : { ...previous, [teamId]: pools }));
+  }, []);
+  const persistGridTeamIds = useCallback((seriesId: number, ids: Record<TeamId, string | null>) => {
+    const requestVersion = ++gridTeamSaveVersion.current;
+    void api
+      .setSeriesGridTeams(seriesId, {
+        team_a_grid_id: ids.team_a,
+        team_b_grid_id: ids.team_b,
+      })
+      .then((updated) => {
+        if (requestVersion === gridTeamSaveVersion.current) {
+          setSeries((current) => (current?.id === seriesId ? updated : current));
+        }
+      })
+      .catch((error) => {
+        if (requestVersion === gridTeamSaveVersion.current) {
+          setFeedback({
+            kind: "error",
+            message: `GRID team selection is active for this view but could not be saved: ${error instanceof Error ? error.message : "the series migration may be unavailable"}`,
+          });
+        }
+      });
   }, []);
   const forkBoundary = Math.min(forkBoundarySelection ?? mainDraft.actions.length, mainDraft.actions.length);
   const scenariosCreated = SCENARIO_BRANCHES.every((branch) => scenarioSnapshots[branch] !== null);
@@ -328,9 +360,12 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
         return;
       }
 
+      const requestVersion = ++seriesLoadVersion.current;
       actionRequestId.current += 1;
       completionRequestId.current += 1;
       draftRevision.current += 1;
+      gridTeamSaveVersion.current += 1;
+      draftPersistenceSeriesId.current = null;
       setSeries(null);
       setSeriesError(null);
       setSeriesLoading(true);
@@ -340,6 +375,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
       setScenarioSnapshots(createEmptyScenarioSnapshots());
       setForkBoundarySelection(null);
       setIglRoles({ team_a: null, team_b: null });
+      setGridTeamOverrides({});
       const nextSnapshot = createInitialSnapshot();
       commitDraft(nextSnapshot.draft);
       setCompletedGames(nextSnapshot.completedGames);
@@ -348,15 +384,50 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
 
       try {
         const loadedSeries = await api.getSeries(parsedId);
+        if (requestVersion !== seriesLoadVersion.current) return;
         setSeries(loadedSeries);
+
+        let savedDraft: PlannerDraft | null;
+        try {
+          savedDraft = await api.getPlannerDraft(parsedId);
+        } catch (error) {
+          if (requestVersion === seriesLoadVersion.current) {
+            setFeedback({
+              kind: "error",
+              message: `Series loaded, but its saved Planner draft could not be read: ${error instanceof Error ? error.message : "draft storage is unavailable"}`,
+            });
+          }
+          return;
+        }
+        if (requestVersion !== seriesLoadVersion.current) return;
+
+        if (savedDraft) {
+          const main = restorePlannerSnapshot(savedDraft.main);
+          const nextScenarios: ScenarioSnapshots = {
+            scenario_a: savedDraft.scenario_a ? restorePlannerSnapshot(savedDraft.scenario_a) : null,
+            scenario_b: savedDraft.scenario_b ? restorePlannerSnapshot(savedDraft.scenario_b) : null,
+            scenario_c: savedDraft.scenario_c ? restorePlannerSnapshot(savedDraft.scenario_c) : null,
+          };
+          setMainDraft(main.draft);
+          setCompletedGames(main.completedGames);
+          setScore(main.score);
+          setScenarioSnapshots(nextScenarios);
+          setSeriesFinished(
+            main.score.team_a >= getWinsNeeded(loadedSeries.best_of) ||
+              main.score.team_b >= getWinsNeeded(loadedSeries.best_of),
+          );
+          commitDraft(main.draft);
+        }
+        draftPersistenceSeriesId.current = parsedId;
       } catch (error) {
+        if (requestVersion !== seriesLoadVersion.current) return;
         setSeriesError(
           error instanceof Error
             ? error.message
             : "Could not load this series. Confirm its ID in Series Setup and try again.",
         );
       } finally {
-        setSeriesLoading(false);
+        if (requestVersion === seriesLoadVersion.current) setSeriesLoading(false);
       }
     },
     [commitDraft],
@@ -368,6 +439,17 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [loadCatalog]);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getGridTeams()
+      .then((teams) => active && setGridTeams(teams))
+      .catch(() => active && setGridTeamsError(true));
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (initialSeriesId === null) return;
@@ -389,12 +471,80 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
   const winsNeeded = series ? getWinsNeeded(series.best_of) : 0;
   const teamAName = series ? getTeamName(series, "team_a") : "Team A";
   const teamBName = series ? getTeamName(series, "team_b") : "Team B";
+  const autoMatchedGridTeamIds = useMemo(
+    () => ({
+      team_a: series?.team_a_grid_id ?? (gridTeams ? matchGridTeam(teamAName, gridTeams)?.team_id : null) ?? null,
+      team_b: series?.team_b_grid_id ?? (gridTeams ? matchGridTeam(teamBName, gridTeams)?.team_id : null) ?? null,
+    }),
+    [gridTeams, series, teamAName, teamBName],
+  );
+  const gridTeamIds = useMemo(
+    () => ({
+      team_a: Object.prototype.hasOwnProperty.call(gridTeamOverrides, "team_a")
+        ? gridTeamOverrides.team_a ?? null
+        : autoMatchedGridTeamIds.team_a,
+      team_b: Object.prototype.hasOwnProperty.call(gridTeamOverrides, "team_b")
+        ? gridTeamOverrides.team_b ?? null
+        : autoMatchedGridTeamIds.team_b,
+    }),
+    [autoMatchedGridTeamIds, gridTeamOverrides],
+  );
+  const handleGridTeamChange = useCallback(
+    (teamId: TeamId, gridTeamId: string | null) => {
+      const next = { ...gridTeamIds, [teamId]: gridTeamId };
+      setGridTeamOverrides((previous) => ({ ...previous, [teamId]: gridTeamId }));
+      if (series) persistGridTeamIds(series.id, next);
+    },
+    [gridTeamIds, persistGridTeamIds, series],
+  );
   const currentBlueSideTeam = draft.team_sides
     ? TEAM_IDS.find((teamId) => draft.team_sides?.[teamId] === "blue") ?? ""
     : "";
   const completeDraft = TEAM_IDS.every(
     (teamId) => getTeamPickCount(draft, teamId) === 5 && getTeamBanCount(draft, teamId) === 5,
   );
+  const activeSeriesId = series?.id ?? null;
+
+  useEffect(() => {
+    if (!series || !gridTeams) return;
+    const resolved = autoMatchedGridTeamIds;
+    if (
+      (!series.team_a_grid_id && resolved.team_a) ||
+      (!series.team_b_grid_id && resolved.team_b)
+    ) {
+      persistGridTeamIds(series.id, resolved);
+    }
+  }, [autoMatchedGridTeamIds, gridTeams, persistGridTeamIds, series]);
+
+  useEffect(() => {
+    if (activeSeriesId === null || draftPersistenceSeriesId.current !== activeSeriesId) return;
+    const snapshot = (value: typeof scenarioSnapshots.scenario_a) =>
+      value ? { draft: value.draft, completed_games: value.completedGames } : null;
+    const savedDraft: PlannerDraft = {
+      main: { draft: mainDraft, completed_games: completedGames },
+      scenario_a: snapshot(scenarioSnapshots.scenario_a),
+      scenario_b: snapshot(scenarioSnapshots.scenario_b),
+      scenario_c: snapshot(scenarioSnapshots.scenario_c),
+    };
+    const timer = window.setTimeout(() => {
+      const requestVersion = ++draftSaveVersion.current;
+      draftSaveQueue.current = draftSaveQueue.current
+        .catch(() => undefined)
+        .then(async () => {
+          try {
+            await api.savePlannerDraft(activeSeriesId, savedDraft);
+          } catch (error) {
+            if (requestVersion === draftSaveVersion.current) {
+              setFeedback({
+                kind: "error",
+                message: `Planner changes remain available in this session but could not be saved: ${error instanceof Error ? error.message : "draft storage is unavailable"}`,
+              });
+            }
+          }
+        });
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [activeSeriesId, completedGames, mainDraft, scenarioSnapshots]);
 
   function setBlueSide(teamId: TeamId | "") {
     if (!teamId) {
@@ -498,53 +648,8 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
       const completionMessage = result.series_finished
         ? `${getTeamName(series, winner)} wins the series. Fearless locks were derived from completed games.`
         : `Game ${result.completed_game.game_number} recorded. Game ${result.next_game_number} is ready.`;
-      const confidence = await getScoutingSummaryConfidence({
-        team_a: series.blue_team,
-        team_b: series.red_team,
-      }, {
-        getTeams: api.getScoutingTeams,
-        getReport: (teamId) => api.getScoutingReport(teamId),
-      });
-      const completionSummary = {
-        series_id: series.id,
-        game_number: result.completed_game.game_number,
-        completed_game: result.completed_game,
-        score: result.score,
-        confidence,
-      };
-      let normalizedSummary = completionSummary;
-      let normalizationFallback = false;
-      try {
-        normalizedSummary = await api.normalizeScoutingSummary({
-          ...completionSummary,
-          branch: "main",
-        });
-      } catch {
-        normalizationFallback = true;
-      }
-
-      try {
-        upsertScoutingSummary(normalizedSummary, {
-          team_a: series.blue_team,
-          team_b: series.red_team,
-        });
-      } catch (error) {
-        if (requestId === completionRequestId.current) {
-          setFeedback({
-            kind: "error",
-            message: `Game ${result.completed_game.game_number} was recorded, but its Scout Report summary could not be saved in this browser: ${error instanceof Error ? error.message : "browser storage is unavailable"}`,
-          });
-        }
-        return;
-      }
-
       if (requestId === completionRequestId.current) {
-        setFeedback({
-          kind: normalizationFallback ? "error" : "success",
-          message: normalizationFallback
-            ? `${completionMessage} Its summary was saved from the validated Planner completion because the normalizer was unavailable.`
-            : `${completionMessage} A Scout Report summary is ready.`,
-        });
+        setFeedback({ kind: "success", message: completionMessage });
       }
     } catch (error) {
       if (requestId === completionRequestId.current) {
@@ -566,7 +671,10 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
 
   return (
     <main className="min-h-screen bg-[#050b15] text-slate-100">
-      <NavBar current="series-planner" />
+      <NavBar
+        current="series-planner"
+        hrefs={series ? { scouting: `/scouting?seriesId=${series.id}` } : undefined}
+      />
 
       <div className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6 lg:py-8">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
@@ -577,7 +685,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
             </h1>
           </div>
           <p className="max-w-xl text-xs leading-5 text-slate-400">
-            Draft progress lives in this browser session. A refresh clears picks, results, and scenario work.
+            Main drafts and scenarios save to the shared series record after a short delay.
           </p>
         </div>
 
@@ -756,6 +864,10 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                 completedGames={activeCompletedGames}
                 draft={draft}
                 fearless={series.fearless}
+                gridTeams={gridTeams}
+                gridTeamsError={gridTeamsError}
+                gridTeamIds={gridTeamIds}
+                onGridTeamChange={handleGridTeamChange}
                 onPoolsChange={handlePoolsChange}
                 teamAName={teamAName}
                 teamBName={teamBName}
@@ -924,10 +1036,22 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                   </p>
                 </section>
 
+                <div className="md:col-span-2">
+                  <ScoutingInsightsPanel
+                    champions={champions}
+                    completedGames={activeCompletedGames}
+                    draft={draft}
+                    fearless={series.fearless}
+                    gridTeamIds={gridTeamIds}
+                    seriesId={series.id}
+                    teamNames={{ team_a: teamAName, team_b: teamBName }}
+                  />
+                </div>
+
                 <section className="rounded-xl border border-slate-700 bg-[#091629] p-4">
                   <h2 className="font-display text-xs font-bold uppercase tracking-[0.24em] text-amber-100">Previous games</h2>
                   {completedGames.length === 0 ? (
-                    <p className="mt-3 text-xs text-slate-500">No completed games in this browser session.</p>
+                    <p className="mt-3 text-xs text-slate-500">No completed games saved to this series draft.</p>
                   ) : (
                     <ol className="mt-3 space-y-2">
                       {completedGames.map((game) => (
@@ -946,7 +1070,8 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                   <ul className="mt-3 space-y-2 text-xs leading-5 text-slate-400">
                     <li>GRID catalog entries are not guaranteed to cover every playable champion.</li>
                     <li>Player pools list champions seen in GRID games for the latest lineup of each team; they are not complete pools.</li>
-                    <li>Scouting, evaluations, and saved-plan suggestions are owned by separate integrations and are not generated here.</li>
+                    <li>Scouting tendencies use the file-based GRID history and may be unavailable when those files or the scouting API are not configured.</li>
+                    <li>Confidence tiers describe complete-draft sample sizes; pick and ban rates include 95% Wilson intervals and are not win probabilities.</li>
                   </ul>
                 </section>
               </aside>

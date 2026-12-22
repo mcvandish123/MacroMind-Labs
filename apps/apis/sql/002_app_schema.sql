@@ -18,6 +18,8 @@ create table if not exists app.series (
 
 -- Persist the Series Planner's main draft and independent scenarios.
 alter table app.series add column if not exists planner_draft jsonb;
+alter table app.series add column if not exists team_a_grid_id text;
+alter table app.series add column if not exists team_b_grid_id text;
 
 create table if not exists app.scenarios (
     id           bigint generated always as identity primary key,

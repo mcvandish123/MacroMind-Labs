@@ -271,7 +271,17 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
 
   return (
     <main className="min-h-screen bg-[radial-gradient(ellipse_at_top,_#0f2040_0%,_#050d19_60%)] text-slate-200">
-      <NavBar current="series-setup" hrefs={series ? { "series-planner": `/series-planner?seriesId=${series.id}` } : undefined} />
+      <NavBar
+        current="series-setup"
+        hrefs={
+          series
+            ? {
+                "series-planner": `/series-planner?seriesId=${series.id}`,
+                scouting: `/scouting?seriesId=${series.id}`,
+              }
+            : undefined
+        }
+      />
 
       <div className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:py-8">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-3">

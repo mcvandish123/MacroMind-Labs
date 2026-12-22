@@ -85,6 +85,8 @@ class Series(SeriesSetupCreate):
     created_at: datetime
     updated_at: datetime
     scenario_count: int = 0
+    team_a_grid_id: str | None = Field(default=None, max_length=128)
+    team_b_grid_id: str | None = Field(default=None, max_length=128)
 
     def planner_config(self) -> SeriesCreate:
         return SeriesCreate(
@@ -93,6 +95,28 @@ class Series(SeriesSetupCreate):
             best_of=self.best_of,
             fearless=self.fearless,
         )
+
+
+class SeriesGridTeams(BaseModel):
+    team_a_grid_id: str | None = Field(default=None, max_length=128)
+    team_b_grid_id: str | None = Field(default=None, max_length=128)
+
+    @field_validator("team_a_grid_id", "team_b_grid_id", mode="before")
+    @classmethod
+    def clean_grid_team_id(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+    @model_validator(mode="after")
+    def grid_team_ids_must_differ(self) -> SeriesGridTeams:
+        if (
+            self.team_a_grid_id is not None
+            and self.team_b_grid_id is not None
+            and self.team_a_grid_id.casefold() == self.team_b_grid_id.casefold()
+        ):
+            raise ValueError("Team A and Team B must use different GRID teams")
+        return self
 
 
 # --- Map scenarios -----------------------------------------------------------

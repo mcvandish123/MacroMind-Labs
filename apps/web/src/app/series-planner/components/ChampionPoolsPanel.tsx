@@ -13,7 +13,7 @@ import type {
 } from "@/services/api";
 import { api } from "@/services/api";
 import { ChampionSquare, LaneIcon, type PoolTileState } from "@/features/champion-assets/ChampionArt";
-import { DRAFT_ROLES, getChampionAvailability, getPoolWarning, getRolePick, matchGridTeam } from "../planner-state";
+import { DRAFT_ROLES, getChampionAvailability, getPoolWarning, getRolePick } from "../planner-state";
 
 type ChampionPoolsPanelProps = {
   teamAName: string;
@@ -27,6 +27,10 @@ type ChampionPoolsPanelProps = {
   catalogError: string | null;
   catalogStatus: ChampionCatalogResponse["status"] | null;
   catalogMessage: string | null;
+  gridTeams: GridTeam[] | null;
+  gridTeamsError: boolean;
+  gridTeamIds: Record<TeamId, string | null>;
+  onGridTeamChange: (teamId: TeamId, gridTeamId: string | null) => void;
   /** Reports each team's loaded GRID lineup so the draft board can name players. */
   onPoolsChange?: (teamId: TeamId, pools: TeamPools | null) => void;
 };
@@ -93,6 +97,8 @@ function TeamRolePool({
   championNames,
   gridTeams,
   gridTeamsError,
+  gridTeamId,
+  onGridTeamChange,
   query,
   onPoolsChange,
 }: {
@@ -105,27 +111,28 @@ function TeamRolePool({
   championNames: Map<string, string>;
   gridTeams: GridTeam[] | null;
   gridTeamsError: boolean;
+  gridTeamId: string | null;
+  onGridTeamChange: (teamId: TeamId, gridTeamId: string | null) => void;
   query: string;
   onPoolsChange?: (teamId: TeamId, pools: TeamPools | null) => void;
 }) {
   const [expandedRoles, setExpandedRoles] = useState<Set<string>>(new Set());
-  const [chosenTeamId, setChosenTeamId] = useState<string | null>(null);
   const [result, setResult] = useState<{ gridTeamId: string; pools: TeamPools | null } | null>(null);
-  const gridTeamId = chosenTeamId ?? matchGridTeam(teamName, gridTeams ?? [])?.team_id ?? "";
+  const resolvedGridTeamId = gridTeamId ?? "";
 
   useEffect(() => {
-    if (!gridTeamId) return;
+    if (!resolvedGridTeamId) return;
     let active = true;
     api
-      .getTeamPools(gridTeamId)
-      .then((pools) => active && setResult({ gridTeamId, pools }))
-      .catch(() => active && setResult({ gridTeamId, pools: null }));
+      .getTeamPools(resolvedGridTeamId)
+      .then((pools) => active && setResult({ gridTeamId: resolvedGridTeamId, pools }))
+      .catch(() => active && setResult({ gridTeamId: resolvedGridTeamId, pools: null }));
     return () => {
       active = false;
     };
-  }, [gridTeamId]);
+  }, [resolvedGridTeamId]);
 
-  const current = result?.gridTeamId === gridTeamId ? result : null;
+  const current = result?.gridTeamId === resolvedGridTeamId ? result : null;
   const pools = current?.pools ?? null;
   const searchTerm = query.trim().toLocaleLowerCase();
 
@@ -151,8 +158,8 @@ function TeamRolePool({
         <select
           aria-label={`GRID team for ${teamName}`}
           className="mt-1.5 w-full rounded border border-slate-700 bg-[#050d19] px-1.5 py-1 text-[10px] text-slate-200 focus-visible:outline-2 focus-visible:outline-teal-300"
-          onChange={(event) => setChosenTeamId(event.target.value)}
-          value={gridTeamId}
+          onChange={(event) => onGridTeamChange(teamId, event.target.value || null)}
+          value={resolvedGridTeamId}
         >
           <option value="">Choose GRID team</option>
           {gridTeams.map((team) => <option key={team.team_id} value={team.team_id}>{team.name}</option>)}
@@ -258,12 +265,14 @@ export default function ChampionPoolsPanel({
   catalogError,
   catalogStatus,
   catalogMessage,
+  gridTeams,
+  gridTeamsError,
+  gridTeamIds,
+  onGridTeamChange,
   onPoolsChange,
 }: ChampionPoolsPanelProps) {
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState(false);
-  const [gridTeams, setGridTeams] = useState<GridTeam[] | null>(null);
-  const [gridTeamsError, setGridTeamsError] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -295,10 +304,6 @@ export default function ChampionPoolsPanel({
     for (const entry of entries) result[entry.availability] += 1;
     return result;
   }, [entries]);
-
-  useEffect(() => {
-    api.getGridTeams().then(setGridTeams).catch(() => setGridTeamsError(true));
-  }, []);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -338,7 +343,9 @@ export default function ChampionPoolsPanel({
             fearless={fearless}
             gridTeams={gridTeams}
             gridTeamsError={gridTeamsError}
+            gridTeamId={gridTeamIds[teamId]}
             key={`${teamId}-${teamName}`}
+            onGridTeamChange={onGridTeamChange}
             onPoolsChange={onPoolsChange}
             query={query}
             teamId={teamId}
