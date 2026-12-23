@@ -13,17 +13,19 @@ ScenarioStyle = Literal[
     "split_push",
     "vision_control",
 ]
-MapElementKind = Literal["champion", "ward"]
+MapElementKind = Literal["champion", "ward", "fight"]
 MapRole = Literal["top", "jungle", "mid", "bot", "support"]
 ObjectiveName = Literal["dragon", "baron"]
+GameType = Literal["early_game", "mid_game", "late_game"]
 
 TEAM_NAME_MAX_LENGTH = 40
 SCENARIO_NAME_MAX_LENGTH = 60
 NOTES_MAX_LENGTH = 5000
-MAX_ELEMENTS_PER_SCENARIO = 30
+MAX_ELEMENTS_PER_SCENARIO = 40
 MAX_WAYPOINTS_PER_ELEMENT = 50
 MAX_CHAMPIONS_PER_TEAM = 5
 MAX_WARDS_PER_TEAM = 10
+MAX_FIGHTS_PER_SCENARIO = 10
 
 
 # --- Series settings ---------------------------------------------------------
@@ -136,7 +138,7 @@ class MapPoint(BaseModel):
 class MapElement(BaseModel):
     id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")
     kind: MapElementKind
-    team: SetupTeamId
+    team: SetupTeamId | None = None
     role: MapRole | None = None
     label: str | None = Field(default=None, max_length=40)
     position: MapPoint
@@ -144,13 +146,20 @@ class MapElement(BaseModel):
 
     @model_validator(mode="after")
     def kind_rules(self) -> MapElement:
-        if self.kind == "champion" and self.role is None:
-            raise ValueError("a champion element needs a role")
-        if self.kind == "ward":
+        if self.kind == "champion":
+            if self.team is None:
+                raise ValueError("a champion element needs a team")
+            if self.role is None:
+                raise ValueError("a champion element needs a role")
+        elif self.kind == "ward":
+            if self.team is None:
+                raise ValueError("a ward element needs a team")
             if self.role is not None:
                 raise ValueError("a ward has no role")
             if self.path:
                 raise ValueError("a ward cannot move, so its path must be empty")
+        elif self.team is not None or self.role is not None or self.path:
+            raise ValueError("a fight marker has no team, role, or path")
         return self
 
 
@@ -158,6 +167,9 @@ def validate_elements(elements: list[MapElement]) -> list[MapElement]:
     ids = [element.id for element in elements]
     if len(ids) != len(set(ids)):
         raise ValueError("element ids must be unique within a scenario")
+    fights = [element for element in elements if element.kind == "fight"]
+    if len(fights) > MAX_FIGHTS_PER_SCENARIO:
+        raise ValueError(f"a scenario can have at most {MAX_FIGHTS_PER_SCENARIO} fight markers")
     for team in ("team_a", "team_b"):
         champions = [e for e in elements if e.team == team and e.kind == "champion"]
         wards = [e for e in elements if e.team == team and e.kind == "ward"]
@@ -185,6 +197,7 @@ class ScenarioCreate(BaseModel):
     elements: list[MapElement] = Field(default_factory=list, max_length=MAX_ELEMENTS_PER_SCENARIO)
     team_a_style: ScenarioStyle | None = None
     team_b_style: ScenarioStyle | None = None
+    game_type: GameType = "early_game"
 
     @field_validator("name")
     @classmethod
@@ -204,6 +217,7 @@ class ScenarioSave(BaseModel):
     elements: list[MapElement] = Field(max_length=MAX_ELEMENTS_PER_SCENARIO)
     team_a_style: ScenarioStyle | None = None
     team_b_style: ScenarioStyle | None = None
+    game_type: GameType | None = None
 
     @field_validator("name")
     @classmethod
@@ -299,6 +313,7 @@ class Scenario(BaseModel):
     elements: list[MapElement]
     team_a_style: ScenarioStyle | None
     team_b_style: ScenarioStyle | None
+    game_type: GameType = "early_game"
     notes: str = ""
     saved_at: datetime | None = None
     last_result: ScenarioRunResult | None = None

@@ -182,8 +182,10 @@ class SupabaseSeriesStore:
                 )
             row = conn.execute(
                 """
-                insert into app.scenarios (series_id, name, elements, team_a_style, team_b_style)
-                values (%(series_id)s, %(name)s, %(elements)s, %(team_a_style)s, %(team_b_style)s)
+                insert into app.scenarios
+                    (series_id, name, elements, team_a_style, team_b_style, game_type)
+                values (%(series_id)s, %(name)s, %(elements)s, %(team_a_style)s,
+                        %(team_b_style)s, %(game_type)s)
                 returning *
                 """,
                 {
@@ -211,7 +213,9 @@ class SupabaseSeriesStore:
             """
             update app.scenarios
             set name = %(name)s, elements = %(elements)s, team_a_style = %(team_a_style)s,
-                team_b_style = %(team_b_style)s, saved_at = now(), updated_at = now(),
+                team_b_style = %(team_b_style)s,
+                game_type = coalesce(%(game_type)s::text, game_type),
+                saved_at = now(), updated_at = now(),
                 last_result = case
                     when elements = %(elements)s
                         and team_a_style is not distinct from %(team_a_style)s::text

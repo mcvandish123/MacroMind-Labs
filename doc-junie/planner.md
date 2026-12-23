@@ -138,7 +138,7 @@
 - **Changed:** Nothing in Junie's code was edited by hand.
 - **Result:** 110 backend tests and ruff pass. The new column was added to the live Supabase, and saving, loading and refusing an illegal draft worked there with a temporary series that was then deleted. The 8 saved series did not change.
 - **Time saved:** Not measured
-- **PR:** Pending (feature/planner-draft-saving)
+- **PR:** [#22](https://github.com/mcvandish123/MacroMind-Labs/pull/22)
 
 ### 2026-12-22 · Lucas Brandon Santos · Shared scouting and persistent Planner drafts
 

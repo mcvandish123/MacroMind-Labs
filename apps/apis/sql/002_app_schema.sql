@@ -35,6 +35,10 @@ create table if not exists app.scenarios (
     updated_at   timestamptz not null default now()
 );
 
+-- Store the intended game phase for each map scenario.
+alter table app.scenarios add column if not exists
+    game_type text not null default 'early_game';
+
 create index if not exists scenarios_series_idx on app.scenarios (series_id);
 
 -- Backstop if the Data API is ever turned on: no access for the public API roles.
