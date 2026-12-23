@@ -56,3 +56,41 @@ class CritiqueResult(BaseModel):
     problems: list[CritiqueItem] = Field(default_factory=list)
     takeaway: str | None = None
     message: str | None = None
+
+
+# --- Opponent tendencies -----------------------------------------------------
+
+TendenciesStatus = Literal["ok", "insufficient_data", "unavailable"]
+
+
+class ComfortPick(BaseModel):
+    """One of the team's most-picked champions across all their games."""
+
+    champion_id: str = Field(min_length=1)
+    champion_name: str | None = None
+    games: int = Field(ge=0)
+
+
+class GameNumberUsage(BaseModel):
+    """How much the team relied on its comfort picks in one game number (Game 1-5)."""
+
+    game_number: int = Field(ge=1, le=5)
+    usage: float | None = Field(default=None, ge=0, le=1)
+    comfort_picks_used: int = Field(ge=0)
+    total_picks: int = Field(ge=0)
+    sample_size: int = Field(ge=0)
+    confidence: ScoutingConfidenceTier
+
+
+class OpponentTendencies(BaseModel):
+    """What the Opponent Tendencies chart shows."""
+
+    status: TendenciesStatus
+    team_id: str = Field(min_length=1)
+    team_name: str | None = None
+    comfort_picks: list[ComfortPick] = Field(default_factory=list)
+    by_game: list[GameNumberUsage] = Field(default_factory=list)
+    sample_size: int = Field(ge=0)
+    confidence: ScoutingConfidenceTier
+    insight: str | None = None
+    message: str | None = None
