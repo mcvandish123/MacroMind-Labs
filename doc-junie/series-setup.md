@@ -53,3 +53,12 @@
 - **Result:** Baron and Dragon land on their pits, and screen positions convert back to the exact map coordinates. ESLint and the TypeScript check passed for the changed files, with no console errors in the browser. Champion icons, paths and a run on the new map were not checked in the browser because no series had a scenario.
 - **Time saved:** Not measured
 - **PR:** Not opened yet (design/planner)
+
+### 2026-12-23 · Alexzander Rojan Payot · Series Setup scenario game type and fight markers (issue pending)
+- **Tool:** Junie in PyCharm for the code and tests. Claude Code in the PyCharm terminal for the plan, review and live check.
+- **Asked:** Save a game phase with each map scenario and support coach-placed fight markers without changing simulations.
+- **Produced:** `game_type` persistence for scenarios and validated `fight` map elements with an increased scenario element limit.
+- **Changed:** Nothing in Junie's code was edited by hand. The Figma only shows "Early Game", so Mid Game, Late Game and the limit of 10 markers are our own choices.
+- **Result:** 166 backend tests and ruff pass. The new column was added to the live Supabase and checked there with a temporary series that was then deleted. The saved series did not change.
+- **Time saved:** Not measured
+- **PR:** Pending (feature/scenario-game-type)

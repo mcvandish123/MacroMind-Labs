@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb
 
 from api.main import app
 from api.schemas.planner import PlannerDraft
-from api.schemas.series import SeriesUpdate
+from api.schemas.series import ScenarioCreate, ScenarioSave, SeriesUpdate
 from api.services.series_store import MAX_SCENARIOS_PER_SERIES, store
 from api.services.supabase_series_store import SupabaseSeriesStore
 
@@ -107,6 +107,59 @@ class _FakeSupabaseConnection:
         return _FakeCursor({"planner_draft": self.saved_draft})
 
 
+class _FakeSupabaseScenarioConnection:
+    def __init__(self):
+        now = datetime.now(UTC)
+        self.calls = []
+        self.series = {
+            "id": 42,
+            "blue_team": "Alpha",
+            "red_team": "Bravo",
+            "best_of": 3,
+            "fearless": True,
+            "team_a_style": "balanced",
+            "team_b_style": "balanced",
+            "created_at": now,
+            "updated_at": now,
+            "scenario_count": 0,
+        }
+        self.scenario = None
+
+    def execute(self, query, params=None):
+        self.calls.append((query, params))
+        normalized_query = query.lstrip()
+        if normalized_query.startswith("select s.*"):
+            return _FakeCursor(self.series)
+        if normalized_query.startswith("insert into app.scenarios"):
+            self.scenario = {
+                "id": 7,
+                "series_id": params["series_id"],
+                "name": params["name"],
+                "elements": params["elements"].obj,
+                "team_a_style": params["team_a_style"],
+                "team_b_style": params["team_b_style"],
+                "game_type": params["game_type"],
+                "notes": "",
+                "saved_at": None,
+                "last_result": None,
+                "created_at": datetime.now(UTC),
+                "updated_at": datetime.now(UTC),
+            }
+            return _FakeCursor(self.scenario)
+        if normalized_query.startswith("update app.scenarios"):
+            self.scenario.update(
+                {
+                    "name": params["name"],
+                    "elements": params["elements"].obj,
+                    "team_a_style": params["team_a_style"],
+                    "team_b_style": params["team_b_style"],
+                    "game_type": params["game_type"] or self.scenario["game_type"],
+                }
+            )
+            return _FakeCursor(self.scenario)
+        raise AssertionError(f"Unexpected SQL: {query}")
+
+
 class _FakeUnmigratedSeriesConnection:
     def __init__(self):
         now = datetime.now(UTC)
@@ -164,6 +217,18 @@ def champion(id_, team, role, x, y, path=()):
 
 def ward(id_, team, x, y):
     return {"id": id_, "kind": "ward", "team": team, "position": {"x": x, "y": y}}
+
+
+def fight(id_, x, y, **overrides):
+    return {
+        "id": id_,
+        "kind": "fight",
+        "team": None,
+        "role": None,
+        "label": "",
+        "position": {"x": x, "y": y},
+        "path": [],
+    } | overrides
 
 
 # --- series settings ----------------------------------------------------------
@@ -423,8 +488,56 @@ def test_add_scenario_without_body_gets_a_name():
     assert res.status_code == 201
     scenario = res.json()
     assert scenario["name"] == "Scenario 1"
+    assert scenario["game_type"] == "early_game"
     assert scenario["elements"] == [] and scenario["saved_at"] is None
     assert client.get(f"/series/{series['id']}").json()["scenario_count"] == 1
+
+
+def test_scenario_game_type_is_kept_when_save_omits_it():
+    series = make_series()
+    created = client.post(
+        f"/series/{series['id']}/scenarios", json={"game_type": "late_game"}
+    )
+    assert created.status_code == 201
+    scenario = created.json()
+
+    saved = save(series["id"], scenario["id"], [], name="Late game")
+
+    assert saved["game_type"] == "late_game"
+
+
+def test_unknown_game_type_is_rejected():
+    series = make_series()
+
+    response = client.post(
+        f"/series/{series['id']}/scenarios", json={"game_type": "overtime"}
+    )
+
+    assert response.status_code == 422
+
+
+def test_supabase_scenario_game_type_is_parameterized_and_preserved_on_null_save(monkeypatch):
+    connection = _FakeSupabaseScenarioConnection()
+    supabase_store = SupabaseSeriesStore("unused")
+    monkeypatch.setattr(
+        supabase_store,
+        "_connect",
+        lambda: _FakeConnectionContext(connection),
+    )
+
+    created = supabase_store.create_scenario(42, ScenarioCreate(game_type="late_game"))
+    saved = supabase_store.save_scenario(
+        42,
+        created.id,
+        ScenarioSave(name="Late game", elements=[], game_type=None),
+    )
+
+    create_sql, create_params = connection.calls[1]
+    save_sql, save_params = connection.calls[2]
+    assert "%(game_type)s" in create_sql and create_params["game_type"] == "late_game"
+    assert "coalesce(%(game_type)s::text, game_type)" in save_sql
+    assert save_params["game_type"] is None
+    assert created.game_type == saved.game_type == "late_game"
 
 
 def test_save_scenario_and_get_it_back():
@@ -440,6 +553,64 @@ def test_save_scenario_and_get_it_back():
     assert saved["name"] == "Dragon setup" and saved["saved_at"] is not None
     fetched = client.get(f"/series/{series['id']}/scenarios/{sid}").json()
     assert fetched["elements"][0]["path"] == [{"x": 40.0, "y": 60.0}]
+
+
+def test_fight_marker_is_saved_and_loaded_unchanged():
+    series = make_series()
+    sid = client.post(f"/series/{series['id']}/scenarios").json()["id"]
+    marker = fight("fight-1", 45, 50, label="Baron setup")
+
+    saved = save(series["id"], sid, [marker])
+    loaded = client.get(f"/series/{series['id']}/scenarios/{sid}").json()
+
+    assert saved["elements"] == [marker]
+    assert loaded["elements"] == saved["elements"]
+
+
+@pytest.mark.parametrize(
+    "elements",
+    [
+        [fight("fight-team", 50, 50, team="team_a")],
+        [fight("fight-role", 50, 50, role="mid")],
+        [fight("fight-path", 50, 50, path=[{"x": 60, "y": 60}])],
+        [fight(f"fight-{index}", 50, 50) for index in range(11)],
+        [{key: value for key, value in champion("no-team", "team_a", "mid", 50, 50).items()
+          if key != "team"}],
+        [{key: value for key, value in ward("no-team", "team_a", 50, 50).items()
+          if key != "team"}],
+    ],
+    ids=["fight-team", "fight-role", "fight-path", "eleven-fights", "champion-no-team", "ward-no-team"],
+)
+def test_scenario_rejects_invalid_fight_markers_and_missing_teams(elements):
+    series = make_series()
+    sid = client.post(f"/series/{series['id']}/scenarios").json()["id"]
+
+    response = client.put(
+        f"/series/{series['id']}/scenarios/{sid}", json={"name": "Bad", "elements": elements}
+    )
+
+    assert response.status_code == 422
+
+
+def test_full_scenario_element_limits_allow_five_champions_and_ten_wards_per_team_plus_fights():
+    series = make_series()
+    sid = client.post(f"/series/{series['id']}/scenarios").json()["id"]
+    roles = ["top", "jungle", "mid", "bot", "support"]
+    elements = [
+        champion(f"{team}-{role}", team, role, 50, 50)
+        for team in ("team_a", "team_b")
+        for role in roles
+    ]
+    elements.extend(
+        ward(f"{team}-ward-{index}", team, 50, 50)
+        for team in ("team_a", "team_b")
+        for index in range(10)
+    )
+    elements.extend(fight(f"fight-{index}", 50, 50) for index in range(10))
+
+    saved = save(series["id"], sid, elements)
+
+    assert len(saved["elements"]) == 40
 
 
 @pytest.mark.parametrize(
@@ -616,6 +787,38 @@ def test_changing_the_plan_clears_the_old_result():
     assert save(series["id"], sid, plan)["last_result"] is not None
     moved = [champion("a-jg", "team_a", "jungle", 50, 85, [(32, 30)])]
     assert save(series["id"], sid, moved)["last_result"] is None
+
+
+def test_changing_only_game_type_keeps_the_last_result():
+    series = make_series()
+    sid = client.post(f"/series/{series['id']}/scenarios").json()["id"]
+    plan = [champion("a-jg", "team_a", "jungle", 50, 85, [(68, 70)])]
+    save(series["id"], sid, plan)
+    result = client.post(f"/series/{series['id']}/scenarios/{sid}/run").json()
+
+    updated = save(series["id"], sid, plan, game_type="mid_game")
+
+    assert updated["game_type"] == "mid_game"
+    assert updated["last_result"] == result
+
+
+def test_game_type_and_fight_markers_do_not_change_run_outcome_scores_or_events():
+    series = make_series(team_a_style="balanced", team_b_style="balanced")
+    sid = client.post(f"/series/{series['id']}/scenarios").json()["id"]
+    url = f"/series/{series['id']}/scenarios/{sid}/run"
+    plan = [
+        champion("a-mid", "team_a", "mid", 30, 50, [(50, 50)]),
+        champion("b-mid", "team_b", "mid", 70, 50, [(50, 50)]),
+    ]
+    save(series["id"], sid, plan)
+    early_run = client.post(url).json()
+    save(series["id"], sid, plan, game_type="late_game")
+    late_run = client.post(url).json()
+    marked_run = client.post(url, json={"elements": plan + [fight("fight-1", 50, 50)]}).json()
+
+    for key in ("outcome", "team_a", "team_b", "events"):
+        assert late_run[key] == early_run[key]
+        assert marked_run[key] == early_run[key]
 
 
 def test_scenario_style_override():

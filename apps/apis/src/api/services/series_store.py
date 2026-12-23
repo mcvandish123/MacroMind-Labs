@@ -154,6 +154,7 @@ class SeriesStore:
                 elements=body.elements,
                 team_a_style=body.team_a_style,
                 team_b_style=body.team_b_style,
+                game_type=body.game_type,
                 created_at=now,
                 updated_at=now,
             )
@@ -182,6 +183,9 @@ class SeriesStore:
                 update={
                     **body.model_dump(),
                     "elements": body.elements,
+                    "game_type": (
+                        current.game_type if body.game_type is None else body.game_type
+                    ),
                     "saved_at": now,
                     "updated_at": now,
                     # A stored result describes the old plan, so drop it when the plan changes.
