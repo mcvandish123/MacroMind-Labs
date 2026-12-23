@@ -69,3 +69,23 @@
 - **Result:** 24 critique tests pass (128 in the full suite). With the real model, the free-form prompt invented traits such as "D and E have strong lane dominance" and "A can also be played in the mid lane"; the grounded service's points all cited real facts, with no invented traits.
 - **Time saved:** ~
 - **PR:** #21
+
+### 2026-12-23 · Arielle · AI Rival Coach: Opponent tendencies service (#25)
+
+- **Tool:** Claude (claude.ai chat, Claude Opus 5.5)
+- **Asked:** Design the backend for the Opponent Tendencies chart (comfort-pick usage by game number), and check how `ScoutingStatsService.get_report` filters by game number.
+- **Produced:** The tendencies schemas and `services/ai_coach_tendencies.py`. Comfort picks are the team's 5 most-picked champions; for each game number 1 to 5, usage is the share of that game's picks that were comfort picks, with its own sample size and confidence. The insight line under the chart is written by code from bars with enough data, so it needs no LLM.
+- **Changed:** The service file was first saved as `ai_coaches_tendencies.py`; renamed with `git mv` to match the import and the other AI Coach files.
+- **Result:** Import check, `ruff` and the full test suite pass.
+- **Time saved:** ~
+- **PR:** #25
+
+### 2026-12-23 · Arielle · AI Rival Coach: Opponent tendencies tests (#25)
+
+- **Tool:** Junie in PyCharm (JetBrains AI Ultimate)
+- **Asked:** Write tests for the tendencies service with synthetic data only: status handling, comfort-pick ranking, the usage math, empty and missing games, the insight rules, and the six `get_report` calls the wrapper makes.
+- **Produced:** `tests/test_ai_coach_tendencies.py` with 9 tests, a helper that builds valid `ScoutingReport` objects, and a stub that records its calls. One test gives Game 3 the highest usage but too little data, and checks that the insight ignores it.
+- **Changed:** Nothing; Junie ran `uv run pytest` and `ruff` itself.
+- **Result:** 9 passed; 153 in the full suite.
+- **Time saved:** ~
+- **PR:** #25
