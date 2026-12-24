@@ -62,3 +62,12 @@
 - **Result:** 166 backend tests and ruff pass. The new column was added to the live Supabase and checked there with a temporary series that was then deleted. The saved series did not change.
 - **Time saved:** Not measured
 - **PR:** [#26](https://github.com/mcvandish123/MacroMind-Labs/pull/26)
+
+### 2026-12-24 · Benjamin Asjali · Series Setup map tools and coach notes (issue pending)
+- **Tool:** Claude Code (Claude Opus 5.5) in PyCharm, using headless Chrome to check the page
+- **Asked:** Add map tools under the map from Benjamin's toolbar mockup (draw, place champions, movement arrows, wards, execution strats), saved coach notes with a history, and then the extra ideas Claude suggested: champion art, a timeline, opponent overlay, compare, game-plan export and richer notes.
+- **Produced:** `components/MapToolbar.tsx`, `StrategyPanel.tsx`, `TimelineBar.tsx`, `CompareView.tsx`, `NotesPanel.tsx`, plus `strategies.ts`, `map-export.ts`, `game-plan-export.ts`, `notes-utils.ts`, `series-links.ts` and `use-series-notes.ts` in `apps/web/src/app/series-setup/`. Backend: drawings and note pins as map elements, champion names on icons, timeline steps on scenarios, series and per-game notes, notes history with named versions, new endpoints in `routers/series.py`, and new tables and columns in `002_app_schema.sql`. All 173 champion tiles were added to `public/assets/champions/tiles/` through `fetch-champion-assets.mjs`.
+- **Changed:** No public API offers League strategies, so the six strats are a built-in library with hand-placed positions. The opponent overlay uses the existing team pools endpoint; GRID data has no positions, so it shows lane stats, not paths. Objective timers are editable defaults; only Baron at 20:00 was checked for the 2026 season. The Supabase store still works before the new SQL is run and says the SQL is needed when a feature depends on it.
+- **Result:** 197 backend tests and ruff pass; ESLint and the TypeScript check are clean. Every tool was clicked through in the browser against an in-memory API with made-up data (overlay team data was faked in the page), with no console errors. Benjamin ran the updated SQL on Supabase, and a read-only check found the new tables and columns there.
+- **Time saved:** Not measured
+- **PR:** Not opened yet (design/series-setup)
