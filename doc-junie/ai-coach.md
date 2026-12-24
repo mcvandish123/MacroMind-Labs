@@ -109,3 +109,23 @@
 - **Result:** The three unrelated pages named in the entry (`planner/page.tsx`, `series/new/page.tsx` and `stage/page.tsx`) are empty. I did not rerun lint, frontend tests or the production build.
 - **Time saved:** ~
 - **PR:** ~
+
+### 2026-12-24 · Arielle · AI Rival Coach: Tendencies endpoint (#28)
+
+- **Tool:** Claude (claude.ai chat, Claude Opus 5.5)
+- **Asked:** Add the `/ai-coach` router with `GET /ai-coach/tendencies`, write the endpoint tests, and check the endpoint against real GRID data.
+- **Produced:** `routers/ai_coach.py` (reuses the scouting router's shared `ScoutingStatsService`), registered in `main.py`; `tests/test_ai_coach_api.py` with 8 tests (result pass-through, the shared service, non-ok statuses as 200, invalid `team_id` as 422).
+- **Changed:** The first real-data call returned no teams because `STL_DATA_DIR` in `.env` pointed to the wrong folder; fixed by setting the full path to the GRID data.
+- **Result:** 174 tests pass. On real data for Cloud9 Kia (137 games), comfort-pick usage fell from 18% in Game 1 to 10% in Games 4–5, with confidence from High (Game 1) to Low (Games 4–5). The first request loads all series files and is slow; after that the endpoint answers immediately.
+- **Time saved:** ~
+- **PR:** #29
+
+### 2026-12-24 · Arielle · AI Rival Coach: Tendencies endpoint test review (#28)
+
+- **Tool:** Junie in PyCharm (JetBrains AI Ultimate)
+- **Asked:** Review the endpoint tests, add tests for the OpenAPI entry, a `team_id` with surrounding spaces and a response with `null` usage bars, and check that every test removes its dependency overrides.
+- **Produced:** 3 new tests (11 in the file) and a fixture that clears overrides before and after each test, even when one fails.
+- **Changed:** Nothing to fix. Junie found that the router passes `" 47351 "` through untrimmed; `get_report` trims it, so the response is correct, and the test now documents where the trimming happens.
+- **Result:** 11 passed; 177 in the full suite.
+- **Time saved:** ~
+- **PR:** #29
