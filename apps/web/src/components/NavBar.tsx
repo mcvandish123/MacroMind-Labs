@@ -1,13 +1,14 @@
 import Image from "next/image";
 import Link from "next/link";
 
-export type NavPage = "home" | "series-setup" | "series-planner" | "scouting";
+export type NavPage = "home" | "series-setup" | "series-planner" | "scouting" | "practice";
 
 const NAV_LINKS: { page: NavPage; label: string; href: string }[] = [
   { page: "home", label: "Home", href: "/" },
   { page: "series-setup", label: "Series Setup", href: "/series-setup" },
   { page: "series-planner", label: "Series Planner", href: "/series-planner" },
   { page: "scouting", label: "Scout Report", href: "/scouting" },
+  { page: "practice", label: "AI Rival Coach", href: "/practice" },
 ];
 
 /** Shared MacroMind header: brand logo and primary navigation. */
