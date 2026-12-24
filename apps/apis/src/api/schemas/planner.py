@@ -20,6 +20,7 @@ class ChampionCatalogResponse(BaseModel):
 
 
 TeamId = Literal["team_a", "team_b"]
+DraftRole = Literal["Top", "Jungle", "Mid", "Bot", "Support"]
 GameSide = Literal["blue", "red"]
 ActionKind = Literal["pick", "ban"]
 DraftBranch = Literal["main", "scenario_a", "scenario_b", "scenario_c"]
@@ -89,6 +90,8 @@ class PlannerDraft(BaseModel):
     scenario_a: PlannerSnapshot | None = None
     scenario_b: PlannerSnapshot | None = None
     scenario_c: PlannerSnapshot | None = None
+    # One IGL per team, kept for the whole series.
+    igl_roles: dict[TeamId, DraftRole | None] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def branches_must_match_fields(self) -> PlannerDraft:

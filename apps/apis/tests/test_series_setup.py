@@ -84,6 +84,7 @@ def planner_body(main=None, **overrides):
         "scenario_a": None,
         "scenario_b": None,
         "scenario_c": None,
+        "igl_roles": {},
     } | overrides
 
 
@@ -340,6 +341,7 @@ def test_planner_draft_can_be_saved_and_loaded_with_a_scenario():
     body = planner_body(
         planner_snapshot(actions=[planner_action("ban", "team_a", "made-up-main")]),
         scenario_a=planner_snapshot(branch="scenario_a"),
+        igl_roles={"team_a": "Jungle", "team_b": None},
     )
 
     saved = client.put(f"/series/{series['id']}/draft", json=body)
@@ -347,21 +349,55 @@ def test_planner_draft_can_be_saved_and_loaded_with_a_scenario():
     assert saved.status_code == 200, saved.text
     assert saved.json() == body
     assert client.get(f"/series/{series['id']}/draft").json() == body
+    assert client.get(f"/series/{series['id']}/draft").json()["igl_roles"] == {
+        "team_a": "Jungle",
+        "team_b": None,
+    }
 
 
 def test_planner_draft_second_save_replaces_the_first():
     series = make_series()
     url = f"/series/{series['id']}/draft"
     first = planner_body(
-        planner_snapshot(actions=[planner_action("ban", "team_a", "made-up-first")])
+        planner_snapshot(actions=[planner_action("ban", "team_a", "made-up-first")]),
+        igl_roles={"team_a": "Jungle"},
     )
     second = planner_body(
-        planner_snapshot(actions=[planner_action("ban", "team_b", "made-up-second")])
+        planner_snapshot(actions=[planner_action("ban", "team_b", "made-up-second")]),
+        igl_roles={"team_b": "Support"},
     )
 
     assert client.put(url, json=first).status_code == 200
     assert client.put(url, json=second).status_code == 200
     assert client.get(url).json() == second
+
+
+def test_planner_draft_without_igl_roles_defaults_to_empty():
+    series = make_series()
+    body = planner_body()
+    body.pop("igl_roles")
+
+    response = client.put(f"/series/{series['id']}/draft", json=body)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["igl_roles"] == {}
+
+
+@pytest.mark.parametrize(
+    "igl_roles",
+    [{"team_a": "Coach"}, {"team_c": "Jungle"}],
+    ids=["unknown-role", "unknown-team"],
+)
+def test_invalid_igl_roles_keep_the_previous_planner_draft(igl_roles):
+    series = make_series()
+    url = f"/series/{series['id']}/draft"
+    previous = planner_body(igl_roles={"team_a": "Jungle"})
+    assert client.put(url, json=previous).status_code == 200
+
+    response = client.put(url, json=planner_body(igl_roles=igl_roles))
+
+    assert response.status_code == 422
+    assert client.get(url).json() == previous
 
 
 def test_planner_draft_is_null_before_first_save():
@@ -453,6 +489,9 @@ def test_supabase_planner_draft_uses_parameterized_jsonb(monkeypatch):
     assert isinstance(update_params["draft"], Jsonb)
     assert update_params["draft"].obj == draft.model_dump(mode="json")
     assert supabase_store.get_planner_draft(42) == draft
+
+    connection.saved_draft.pop("igl_roles")
+    assert supabase_store.get_planner_draft(42) == PlannerDraft.model_validate(planner_body())
 
 
 def test_supabase_grid_team_migration_is_optional_for_setup_updates(monkeypatch):

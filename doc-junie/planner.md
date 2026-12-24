@@ -159,3 +159,13 @@
 - **Result:** ESLint and the TypeScript check passed for the changed files, the planner-state tests passed 7/7, and the backend 144 tests passed. Each change was checked on a live series in the browser with no console errors.
 - **Time saved:** Not measured
 - **PR:** Not opened yet (design/planner)
+
+### 2026-12-24 · Alexzander Rojan Payot · Series Planner save IGL with draft
+
+- **Tool:** Junie in PyCharm for the code and tests. Claude Code in the PyCharm terminal for the plan and review.
+- **Asked:** Save each team's in-game leader role with the Series Planner draft for the whole series.
+- **Produced:** A typed `igl_roles` mapping on `PlannerDraft`, defaulting to an empty mapping for older saved drafts.
+- **Changed:** Nothing in Junie's code was edited by hand. The IGL is saved inside the existing draft data, so no store, router or SQL change was needed.
+- **Result:** 169 backend tests and ruff pass. Drafts saved before this change still load. The Planner screen does not send or load the IGL yet.
+- **Time saved:** Not measured
+- **PR:** Pending (feature/planner-save-igl)
