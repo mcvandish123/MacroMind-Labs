@@ -13,7 +13,7 @@ ScenarioStyle = Literal[
     "split_push",
     "vision_control",
 ]
-MapElementKind = Literal["champion", "ward", "fight"]
+MapElementKind = Literal["champion", "ward", "fight", "drawing", "note"]
 MapRole = Literal["top", "jungle", "mid", "bot", "support"]
 ObjectiveName = Literal["dragon", "baron"]
 GameType = Literal["early_game", "mid_game", "late_game"]
@@ -21,11 +21,21 @@ GameType = Literal["early_game", "mid_game", "late_game"]
 TEAM_NAME_MAX_LENGTH = 40
 SCENARIO_NAME_MAX_LENGTH = 60
 NOTES_MAX_LENGTH = 5000
-MAX_ELEMENTS_PER_SCENARIO = 40
+MAX_ELEMENTS_PER_SCENARIO = 80
 MAX_WAYPOINTS_PER_ELEMENT = 50
 MAX_CHAMPIONS_PER_TEAM = 5
 MAX_WARDS_PER_TEAM = 10
 MAX_FIGHTS_PER_SCENARIO = 10
+MAX_DRAWINGS_PER_SCENARIO = 20
+MAX_NOTE_PINS_PER_SCENARIO = 15
+LABEL_MAX_LENGTH = 40
+NOTE_PIN_MAX_LENGTH = 200
+CHAMPION_NAME_MAX_LENGTH = 40
+MAX_STEPS_PER_SCENARIO = 8
+MAX_STEP_TIME_SECONDS = 60 * 60
+NOTES_HISTORY_LIMIT = 50
+VERSION_LABEL_MAX_LENGTH = 60
+MAX_GAMES_PER_SERIES = 5
 
 
 # --- Series settings ---------------------------------------------------------
@@ -140,12 +150,24 @@ class MapElement(BaseModel):
     kind: MapElementKind
     team: SetupTeamId | None = None
     role: MapRole | None = None
-    label: str | None = Field(default=None, max_length=40)
+    # Text on the element. Up to 40 characters, except a note pin, which holds a short note.
+    label: str | None = Field(default=None, max_length=NOTE_PIN_MAX_LENGTH)
+    # Champion shown on a champion icon (Data Dragon name, e.g. "Ahri"). Optional.
+    champion: str | None = Field(
+        default=None,
+        max_length=CHAMPION_NAME_MAX_LENGTH,
+        pattern=r"^[A-Za-z0-9]+$",
+        exclude_if=lambda value: value is None,
+    )
     position: MapPoint
     path: list[MapPoint] = Field(default_factory=list, max_length=MAX_WAYPOINTS_PER_ELEMENT)
 
     @model_validator(mode="after")
     def kind_rules(self) -> MapElement:
+        if self.kind != "note" and self.label is not None and len(self.label) > LABEL_MAX_LENGTH:
+            raise ValueError(f"a label must be at most {LABEL_MAX_LENGTH} characters")
+        if self.kind != "champion" and self.champion is not None:
+            raise ValueError("only a champion icon can name a champion")
         if self.kind == "champion":
             if self.team is None:
                 raise ValueError("a champion element needs a team")
@@ -158,6 +180,19 @@ class MapElement(BaseModel):
                 raise ValueError("a ward has no role")
             if self.path:
                 raise ValueError("a ward cannot move, so its path must be empty")
+        elif self.kind == "note":
+            # A note pinned to a spot on the map. ``team`` only picks its colour.
+            if not (self.label or "").strip():
+                raise ValueError("a note pin needs text")
+            if self.role is not None or self.path:
+                raise ValueError("a note pin has no role or path")
+        elif self.kind == "drawing":
+            # A freehand line or arrow the coach draws on the map. ``position`` is the
+            # first point and ``path`` the rest; ``team`` only picks its colour.
+            if self.role is not None:
+                raise ValueError("a drawing has no role")
+            if not self.path:
+                raise ValueError("a drawing needs at least two points")
         elif self.team is not None or self.role is not None or self.path:
             raise ValueError("a fight marker has no team, role, or path")
         return self
@@ -170,6 +205,12 @@ def validate_elements(elements: list[MapElement]) -> list[MapElement]:
     fights = [element for element in elements if element.kind == "fight"]
     if len(fights) > MAX_FIGHTS_PER_SCENARIO:
         raise ValueError(f"a scenario can have at most {MAX_FIGHTS_PER_SCENARIO} fight markers")
+    drawings = [element for element in elements if element.kind == "drawing"]
+    if len(drawings) > MAX_DRAWINGS_PER_SCENARIO:
+        raise ValueError(f"a scenario can have at most {MAX_DRAWINGS_PER_SCENARIO} drawings")
+    pins = [element for element in elements if element.kind == "note"]
+    if len(pins) > MAX_NOTE_PINS_PER_SCENARIO:
+        raise ValueError(f"a scenario can have at most {MAX_NOTE_PINS_PER_SCENARIO} note pins")
     for team in ("team_a", "team_b"):
         champions = [e for e in elements if e.team == team and e.kind == "champion"]
         wards = [e for e in elements if e.team == team and e.kind == "ward"]
@@ -181,6 +222,29 @@ def validate_elements(elements: list[MapElement]) -> list[MapElement]:
         if len(wards) > MAX_WARDS_PER_TEAM:
             raise ValueError(f"{team} can place at most {MAX_WARDS_PER_TEAM} wards")
     return elements
+
+
+class ScenarioStep(BaseModel):
+    """A snapshot of the map at a game time, for the scenario's timeline."""
+
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")
+    time: int = Field(ge=0, le=MAX_STEP_TIME_SECONDS, description="Game time in seconds")
+    label: str = Field(default="", max_length=LABEL_MAX_LENGTH)
+    elements: list[MapElement] = Field(default_factory=list, max_length=MAX_ELEMENTS_PER_SCENARIO)
+
+    @field_validator("elements")
+    @classmethod
+    def elements_must_be_consistent(cls, value: list[MapElement]) -> list[MapElement]:
+        return validate_elements(value)
+
+
+def validate_steps(steps: list[ScenarioStep]) -> list[ScenarioStep]:
+    if len(steps) > MAX_STEPS_PER_SCENARIO:
+        raise ValueError(f"a scenario can have at most {MAX_STEPS_PER_SCENARIO} timeline steps")
+    ids = [step.id for step in steps]
+    if len(ids) != len(set(ids)):
+        raise ValueError("timeline step ids must be unique within a scenario")
+    return sorted(steps, key=lambda step: step.time)
 
 
 def _clean_scenario_name(value: str) -> str:
@@ -198,11 +262,17 @@ class ScenarioCreate(BaseModel):
     team_a_style: ScenarioStyle | None = None
     team_b_style: ScenarioStyle | None = None
     game_type: GameType = "early_game"
+    steps: list[ScenarioStep] = Field(default_factory=list)
 
     @field_validator("name")
     @classmethod
     def name_must_not_be_blank(cls, value: str | None) -> str | None:
         return None if value is None else _clean_scenario_name(value)
+
+    @field_validator("steps")
+    @classmethod
+    def steps_must_be_consistent(cls, value: list[ScenarioStep]) -> list[ScenarioStep]:
+        return validate_steps(value)
 
     @field_validator("elements")
     @classmethod
@@ -218,11 +288,18 @@ class ScenarioSave(BaseModel):
     team_a_style: ScenarioStyle | None = None
     team_b_style: ScenarioStyle | None = None
     game_type: GameType | None = None
+    # Leave out to keep the saved timeline.
+    steps: list[ScenarioStep] | None = None
 
     @field_validator("name")
     @classmethod
     def name_must_not_be_blank(cls, value: str) -> str:
         return _clean_scenario_name(value)
+
+    @field_validator("steps")
+    @classmethod
+    def steps_must_be_consistent(cls, value: list[ScenarioStep] | None) -> list[ScenarioStep] | None:
+        return None if value is None else validate_steps(value)
 
     @field_validator("elements")
     @classmethod
@@ -232,6 +309,45 @@ class ScenarioSave(BaseModel):
 
 class ScenarioNotesUpdate(BaseModel):
     notes: str = Field(max_length=NOTES_MAX_LENGTH)
+
+
+class NoteVersion(BaseModel):
+    """One saved version of a scenario's coach notes, kept for the notes history."""
+
+    id: int
+    scenario_id: int
+    notes: str
+    label: str | None = None
+    saved_at: datetime
+
+
+class NoteVersionLabelUpdate(BaseModel):
+    """Name a saved version, e.g. "Before scrim". Send null or "" to clear it."""
+
+    label: str | None = Field(default=None, max_length=VERSION_LABEL_MAX_LENGTH)
+
+    @field_validator("label")
+    @classmethod
+    def blank_label_clears(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
+
+
+class SeriesNotes(BaseModel):
+    """Notes for the whole series (game_number 0) or for one game of it (1–5)."""
+
+    series_id: int
+    game_number: int = Field(ge=0, le=MAX_GAMES_PER_SERIES)
+    notes: str = ""
+    updated_at: datetime | None = None
+
+
+class SeriesNoteVersion(BaseModel):
+    id: int
+    series_id: int
+    game_number: int
+    notes: str
+    label: str | None = None
+    saved_at: datetime
 
 
 class ScenarioRunRequest(BaseModel):
@@ -314,6 +430,7 @@ class Scenario(BaseModel):
     team_a_style: ScenarioStyle | None
     team_b_style: ScenarioStyle | None
     game_type: GameType = "early_game"
+    steps: list[ScenarioStep] = Field(default_factory=list)
     notes: str = ""
     saved_at: datetime | None = None
     last_result: ScenarioRunResult | None = None

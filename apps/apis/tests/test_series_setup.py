@@ -902,3 +902,395 @@ def test_handoff_series_is_accepted_by_the_planner():
     )
     assert res.status_code == 200
     assert res.json()["status"] == "accepted"
+
+
+# --- drawings and notes history ---------------------------------------------------
+
+
+def drawing(id_, points, team=None):
+    (x, y), *rest = points
+    return {
+        "id": id_,
+        "kind": "drawing",
+        "team": team,
+        "role": None,
+        "label": None,
+        "position": {"x": x, "y": y},
+        "path": [{"x": px, "y": py} for px, py in rest],
+    }
+
+
+def test_drawings_are_saved_and_do_not_change_a_run():
+    series = make_series()
+    sid = client.post(f"/series/{series['id']}/scenarios").json()["id"]
+    plan = [
+        champion("a-mid", "team_a", "mid", 40, 60, path=[(50, 50)]),
+        champion("b-mid", "team_b", "mid", 60, 40, path=[(50, 50)]),
+    ]
+    sketch = [drawing("draw-1", [(10, 10), (20, 20), (30, 25)], team="team_a"), drawing("draw-2", [(70, 70), (80, 80)])]
+
+    saved = save(series["id"], sid, plan + sketch)
+    with_drawings = client.post(f"/series/{series['id']}/scenarios/{sid}/run").json()
+    without = client.post(
+        f"/series/{series['id']}/scenarios/{sid}/run", json={"elements": plan}
+    ).json()
+
+    assert saved["elements"][2:] == sketch
+    assert with_drawings["events"] == without["events"]
+    assert with_drawings["outcome"] == without["outcome"]
+
+
+@pytest.mark.parametrize(
+    "elements",
+    [
+        [drawing("one-point", [(10, 10)])],
+        [drawing("with-role", [(10, 10), (20, 20)]) | {"role": "mid"}],
+        [drawing(f"draw-{index}", [(10, 10), (20, 20)]) for index in range(21)],
+    ],
+    ids=["one-point", "with-role", "twenty-one-drawings"],
+)
+def test_scenario_rejects_invalid_drawings(elements):
+    series = make_series()
+    sid = client.post(f"/series/{series['id']}/scenarios").json()["id"]
+
+    response = client.put(
+        f"/series/{series['id']}/scenarios/{sid}", json={"name": "Bad", "elements": elements}
+    )
+
+    assert response.status_code == 422
+
+
+def test_notes_history_keeps_each_saved_version_newest_first():
+    series = make_series()
+    sid = client.post(f"/series/{series['id']}/scenarios").json()["id"]
+    url = f"/series/{series['id']}/scenarios/{sid}/notes"
+
+    assert client.get(f"{url}/history").json() == []
+    client.put(url, json={"notes": "Invade at 1:30"})
+    client.put(url, json={"notes": "Invade at 1:30"})  # unchanged: no new version
+    client.put(url, json={"notes": "Invade at 1:30, ward raptors"})
+    history = client.get(f"{url}/history").json()
+
+    assert [version["notes"] for version in history] == ["Invade at 1:30, ward raptors", "Invade at 1:30"]
+    assert all(version["scenario_id"] == sid for version in history)
+
+
+def test_notes_history_is_capped_and_removed_with_the_scenario():
+    series = make_series()
+    sid = client.post(f"/series/{series['id']}/scenarios").json()["id"]
+    url = f"/series/{series['id']}/scenarios/{sid}/notes"
+    for index in range(55):
+        client.put(url, json={"notes": f"version {index}"})
+
+    history = client.get(f"{url}/history").json()
+    assert len(history) == 50
+    assert history[0]["notes"] == "version 54" and history[-1]["notes"] == "version 5"
+
+    assert client.delete(f"/series/{series['id']}/scenarios/{sid}").status_code == 204
+    assert client.get(f"{url}/history").status_code == 404
+
+
+def test_notes_history_returns_404_for_unknown_series_or_scenario():
+    series = make_series()
+    assert client.get("/series/999/scenarios/1/notes/history").status_code == 404
+    assert client.get(f"/series/{series['id']}/scenarios/999/notes/history").status_code == 404
+
+
+class _FakeNotesConnection:
+    """Fakes just the SQL that SupabaseSeriesStore.update_notes and list_note_versions run."""
+
+    def __init__(self, *, history_table: bool):
+        now = datetime.now(UTC)
+        self.history_table = history_table
+        self.calls = []
+        self.versions = []
+        self.scenario = {
+            "id": 7,
+            "series_id": 42,
+            "name": "Plan",
+            "elements": [],
+            "team_a_style": None,
+            "team_b_style": None,
+            "game_type": "early_game",
+            "notes": "",
+            "saved_at": None,
+            "last_result": None,
+            "created_at": now,
+            "updated_at": now,
+        }
+
+    def execute(self, query, params=None):
+        self.calls.append((query, params))
+        sql = " ".join(query.split())
+        if "to_regclass" in sql:
+            return _FakeCursor({"available": self.history_table})
+        if sql.startswith("select notes from app.scenarios"):
+            return _FakeCursor({"notes": self.scenario["notes"]})
+        if sql.startswith("update app.scenarios set notes"):
+            self.scenario["notes"] = params["notes"]
+            return _FakeCursor(self.scenario)
+        if sql.startswith("insert into app.scenario_note_versions"):
+            self.versions.append(params["notes"])
+            return _FakeCursor(None)
+        if sql.startswith("delete from app.scenario_note_versions"):
+            return _FakeCursor(None)
+        if sql.startswith("select 1 from app.scenarios"):
+            return _FakeCursor({"?column?": 1})
+        raise AssertionError(f"Unexpected SQL: {query}")
+
+
+@pytest.mark.parametrize("history_table", [True, False])
+def test_supabase_notes_history_records_changes_and_works_before_migration(monkeypatch, history_table):
+    connection = _FakeNotesConnection(history_table=history_table)
+    supabase_store = SupabaseSeriesStore("unused")
+    monkeypatch.setattr(supabase_store, "_connect", lambda: _FakeConnectionContext(connection))
+
+    supabase_store.update_notes(42, 7, "Invade at 1:30")
+    supabase_store.update_notes(42, 7, "Invade at 1:30")
+    saved = supabase_store.update_notes(42, 7, "Invade, then ward raptors")
+
+    assert saved.notes == "Invade, then ward raptors"
+    assert connection.versions == (["Invade at 1:30", "Invade, then ward raptors"] if history_table else [])
+    insert = next((params for query, params in connection.calls if "insert into" in query), None)
+    if history_table:
+        assert insert == {"scenario_id": 7, "notes": "Invade at 1:30"}
+    else:
+        assert supabase_store.list_note_versions(42, 7) == []
+
+
+# --- note pins, champion art, timeline steps, version names, series notes ----------
+
+
+def note_pin(id_, x, y, label="Ward raptors at 3:15"):
+    return {
+        "id": id_,
+        "kind": "note",
+        "team": None,
+        "role": None,
+        "label": label,
+        "position": {"x": x, "y": y},
+        "path": [],
+    }
+
+
+def step(id_, time, elements=(), label=""):
+    return {"id": id_, "time": time, "label": label, "elements": list(elements)}
+
+
+def new_scenario(series_id: int) -> int:
+    return client.post(f"/series/{series_id}/scenarios").json()["id"]
+
+
+def test_note_pins_and_champion_names_are_saved():
+    series = make_series()
+    sid = new_scenario(series["id"])
+    long_note = "Ping the jungler before dragon. " * 5  # over 40 characters
+    elements = [
+        {**champion("a-mid", "team_a", "mid", 40, 60), "champion": "Ahri"},
+        champion("a-top", "team_a", "top", 10, 30),
+        note_pin("note-1", 50, 50, long_note.strip()),
+    ]
+    res = client.put(
+        f"/series/{series['id']}/scenarios/{sid}", json={"name": "Pins", "elements": elements}
+    )
+    assert res.status_code == 200, res.text
+    saved = res.json()["elements"]
+    assert saved[0]["champion"] == "Ahri"
+    # An icon without a champion is stored without the field.
+    assert "champion" not in saved[1]
+    assert saved[2]["label"] == long_note.strip()
+
+
+@pytest.mark.parametrize(
+    "element",
+    [
+        note_pin("note-1", 50, 50, label="   "),
+        {**note_pin("note-1", 50, 50), "role": "mid"},
+        {**ward("a-w1", "team_a", 50, 50), "champion": "Ahri"},
+        {**champion("a-mid", "team_a", "mid", 40, 60), "champion": "../../etc"},
+        {**ward("a-w1", "team_a", 50, 50), "label": "x" * 41},
+    ],
+    ids=["blank-pin", "pin-with-role", "ward-with-champion", "bad-champion-id", "long-label"],
+)
+def test_invalid_note_pins_and_champions_are_rejected(element):
+    series = make_series()
+    sid = new_scenario(series["id"])
+    res = client.put(
+        f"/series/{series['id']}/scenarios/{sid}", json={"name": "Bad", "elements": [element]}
+    )
+    assert res.status_code == 422
+
+
+def test_scenario_rejects_too_many_note_pins():
+    series = make_series()
+    sid = new_scenario(series["id"])
+    pins = [note_pin(f"note-{n}", n * 5, 50) for n in range(1, 17)]
+    res = client.put(
+        f"/series/{series['id']}/scenarios/{sid}", json={"name": "Pins", "elements": pins}
+    )
+    assert res.status_code == 422
+
+
+def test_timeline_steps_are_sorted_saved_and_kept_when_omitted():
+    series = make_series()
+    sid = new_scenario(series["id"])
+    url = f"/series/{series['id']}/scenarios/{sid}"
+    steps = [
+        step("step-2", 840, [champion("a-jg", "team_a", "jungle", 60, 30)], "Herald"),
+        step("step-1", 375, [ward("a-w1", "team_a", 50, 50)], "First dragon"),
+    ]
+    saved = client.put(url, json={"name": "Timeline", "elements": [], "steps": steps}).json()
+    assert [s["time"] for s in saved["steps"]] == [375, 840]
+    assert saved["steps"][0]["label"] == "First dragon"
+
+    # A save without steps keeps them; an empty list clears them.
+    kept = client.put(url, json={"name": "Timeline", "elements": []}).json()
+    assert len(kept["steps"]) == 2
+    cleared = client.put(url, json={"name": "Timeline", "elements": [], "steps": []}).json()
+    assert cleared["steps"] == []
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [step("same", 60), step("same", 120)],
+        [step(f"step-{n}", n * 60) for n in range(9)],
+        [step("step-1", 60 * 60 + 1)],
+        [step("bad id!", 60)],
+        [step("step-1", 60, [champion("a-mid", "team_a", "mid", 1, 1)] * 2)],
+    ],
+    ids=["duplicate-id", "too-many", "too-late", "bad-id", "invalid-elements"],
+)
+def test_invalid_timeline_steps_are_rejected(steps):
+    series = make_series()
+    sid = new_scenario(series["id"])
+    res = client.put(
+        f"/series/{series['id']}/scenarios/{sid}",
+        json={"name": "Bad", "elements": [], "steps": steps},
+    )
+    assert res.status_code == 422
+
+
+def test_duplicate_by_creating_with_a_full_body():
+    series = make_series()
+    body = {
+        "name": "Copy",
+        "elements": [champion("a-mid", "team_a", "mid", 40, 60)],
+        "steps": [step("step-1", 300)],
+        "game_type": "mid_game",
+    }
+    res = client.post(f"/series/{series['id']}/scenarios", json=body)
+    assert res.status_code == 201, res.text
+    created = res.json()
+    assert created["name"] == "Copy" and created["game_type"] == "mid_game"
+    assert len(created["elements"]) == 1 and len(created["steps"]) == 1
+
+
+def test_note_versions_can_be_named_and_renamed():
+    series = make_series()
+    sid = new_scenario(series["id"])
+    base = f"/series/{series['id']}/scenarios/{sid}/notes"
+    client.put(base, json={"notes": "v1"})
+    version_id = client.get(f"{base}/history").json()[0]["id"]
+
+    named = client.patch(f"{base}/history/{version_id}", json={"label": "  Before scrim "})
+    assert named.status_code == 200 and named.json()["label"] == "Before scrim"
+    assert client.get(f"{base}/history").json()[0]["label"] == "Before scrim"
+    cleared = client.patch(f"{base}/history/{version_id}", json={"label": ""})
+    assert cleared.json()["label"] is None
+
+    assert client.patch(f"{base}/history/999999", json={"label": "x"}).status_code == 404
+    assert client.patch(f"{base}/history/{version_id}", json={"label": "x" * 61}).status_code == 422
+
+
+def test_series_and_game_notes_are_saved_with_history():
+    series = make_series(best_of=3)
+    base = f"/series/{series['id']}/notes"
+    assert client.get(base).json() == []
+
+    assert client.put(f"{base}/0", json={"notes": "Series plan"}).status_code == 200
+    client.put(f"{base}/2", json={"notes": "Game 2: play for Baron"})
+    client.put(f"{base}/2", json={"notes": "Game 2: play for Baron and soul"})
+    client.put(f"{base}/2", json={"notes": "Game 2: play for Baron and soul"})  # unchanged
+
+    saved = client.get(base).json()
+    assert [(note["game_number"], note["notes"]) for note in saved] == [
+        (0, "Series plan"),
+        (2, "Game 2: play for Baron and soul"),
+    ]
+    history = client.get(f"{base}/2/history").json()
+    assert [version["notes"] for version in history] == [
+        "Game 2: play for Baron and soul",
+        "Game 2: play for Baron",
+    ]
+    named = client.patch(f"{base}/2/history/{history[1]['id']}", json={"label": "After G1"})
+    assert named.json()["label"] == "After G1"
+    assert client.get(f"{base}/0/history").json()[0]["notes"] == "Series plan"
+
+
+def test_series_notes_reject_games_outside_the_series():
+    series = make_series(best_of=3)
+    base = f"/series/{series['id']}/notes"
+    assert client.put(f"{base}/4", json={"notes": "x"}).status_code == 404
+    assert client.put(f"{base}/6", json={"notes": "x"}).status_code == 422
+    assert client.get(f"{base}/4/history").status_code == 404
+    assert client.put("/series/999999/notes/0", json={"notes": "x"}).status_code == 404
+    assert client.get("/series/999999/notes").status_code == 404
+
+
+def test_series_notes_are_removed_with_the_series():
+    series = make_series()
+    client.put(f"/series/{series['id']}/notes/1", json={"notes": "x"})
+    assert client.delete(f"/series/{series['id']}").status_code == 204
+    assert not [key for key in store._series_notes if key[0] == series["id"]]
+    assert not [key for key in store._series_note_versions if key[0] == series["id"]]
+
+
+class _FakeOldSchemaConnection:
+    """A database that has run the earlier 002_app_schema.sql but not the latest additions."""
+
+    def __init__(self):
+        now = datetime.now(UTC)
+        self.series = {
+            "id": 42,
+            "blue_team": "Alpha",
+            "red_team": "Bravo",
+            "best_of": 3,
+            "fearless": True,
+            "team_a_style": "balanced",
+            "team_b_style": "balanced",
+            "created_at": now,
+            "updated_at": now,
+            "scenario_count": 1,
+        }
+
+    def execute(self, query, params=None):
+        sql = " ".join(query.split())
+        if "to_regclass" in sql or "information_schema.columns" in sql:
+            return _FakeCursor({"available": False})
+        if sql.startswith("select s.*"):
+            return _FakeCursor(self.series)
+        if sql.startswith("select 1 from app.scenarios"):
+            return _FakeCursor({"?column?": 1})
+        raise AssertionError(f"Unexpected SQL: {query}")
+
+
+def test_supabase_store_before_latest_migration(monkeypatch):
+    connection = _FakeOldSchemaConnection()
+    supabase_store = SupabaseSeriesStore("unused")
+    monkeypatch.setattr(supabase_store, "_connect", lambda: _FakeConnectionContext(connection))
+
+    # Reading works and is empty; writing explains that the SQL must be run.
+    assert supabase_store.list_series_notes(42) == []
+    assert supabase_store.list_series_note_versions(42, 1) == []
+    for write in (
+        lambda: supabase_store.update_series_notes(42, 1, "x"),
+        lambda: supabase_store.label_note_version(42, 7, 1, "x"),
+        lambda: supabase_store.save_scenario(
+            42, 7, ScenarioSave(name="Plan", elements=[], steps=[step("step-1", 60)])
+        ),
+    ):
+        with pytest.raises(HTTPException) as error:
+            write()
+        assert error.value.status_code == 503
+        assert "002_app_schema.sql" in error.value.detail

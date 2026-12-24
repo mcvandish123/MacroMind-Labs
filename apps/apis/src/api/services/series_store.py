@@ -12,11 +12,15 @@ from threading import Lock
 
 from api.schemas.planner import PlannerDraft
 from api.schemas.series import (
+    NOTES_HISTORY_LIMIT,
+    NoteVersion,
     Scenario,
     ScenarioCreate,
     ScenarioRunResult,
     ScenarioSave,
     Series,
+    SeriesNotes,
+    SeriesNoteVersion,
     SeriesSetupCreate,
     SeriesUpdate,
 )
@@ -36,6 +40,10 @@ class ScenarioLimitError(Exception):
     pass
 
 
+class NoteVersionNotFoundError(Exception):
+    pass
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
 
@@ -51,8 +59,14 @@ class SeriesStore:
             self._series: dict[int, Series] = {}
             self._scenarios: dict[int, dict[int, Scenario]] = {}
             self._planner_drafts: dict[int, PlannerDraft] = {}
+            self._note_versions: dict[int, list[NoteVersion]] = {}
+            # Series-wide (game 0) and per-game notes, keyed by (series id, game number).
+            self._series_notes: dict[tuple[int, int], SeriesNotes] = {}
+            self._series_note_versions: dict[tuple[int, int], list[SeriesNoteVersion]] = {}
             self._series_ids = count(1)
             self._scenario_ids = count(1)
+            self._note_version_ids = count(1)
+            self._series_note_version_ids = count(1)
 
     # --- series -------------------------------------------------------------
 
@@ -120,8 +134,13 @@ class SeriesStore:
         with self._lock:
             self._require_series(series_id)
             del self._series[series_id]
-            del self._scenarios[series_id]
+            for scenario_id in self._scenarios.pop(series_id):
+                self._note_versions.pop(scenario_id, None)
             self._planner_drafts.pop(series_id, None)
+            for key in [key for key in self._series_notes if key[0] == series_id]:
+                del self._series_notes[key]
+            for key in [key for key in self._series_note_versions if key[0] == series_id]:
+                del self._series_note_versions[key]
 
     def get_planner_draft(self, series_id: int) -> PlannerDraft | None:
         with self._lock:
@@ -155,6 +174,7 @@ class SeriesStore:
                 team_a_style=body.team_a_style,
                 team_b_style=body.team_b_style,
                 game_type=body.game_type,
+                steps=body.steps,
                 created_at=now,
                 updated_at=now,
             )
@@ -186,6 +206,7 @@ class SeriesStore:
                     "game_type": (
                         current.game_type if body.game_type is None else body.game_type
                     ),
+                    "steps": current.steps if body.steps is None else body.steps,
                     "saved_at": now,
                     "updated_at": now,
                     # A stored result describes the old plan, so drop it when the plan changes.
@@ -198,9 +219,84 @@ class SeriesStore:
     def update_notes(self, series_id: int, scenario_id: int, notes: str) -> Scenario:
         with self._lock:
             current = self._require_scenario(series_id, scenario_id)
-            updated = current.model_copy(update={"notes": notes, "updated_at": _now()})
+            if notes == current.notes:
+                return current
+            now = _now()
+            updated = current.model_copy(update={"notes": notes, "updated_at": now})
             self._scenarios[series_id][scenario_id] = updated
+            versions = self._note_versions.setdefault(scenario_id, [])
+            versions.append(
+                NoteVersion(
+                    id=next(self._note_version_ids),
+                    scenario_id=scenario_id,
+                    notes=notes,
+                    saved_at=now,
+                )
+            )
+            del versions[:-NOTES_HISTORY_LIMIT]
             return updated
+
+    def list_note_versions(self, series_id: int, scenario_id: int) -> list[NoteVersion]:
+        """Saved versions of a scenario's notes, newest first."""
+        with self._lock:
+            self._require_scenario(series_id, scenario_id)
+            return list(reversed(self._note_versions.get(scenario_id, [])))
+
+    def label_note_version(
+        self, series_id: int, scenario_id: int, version_id: int, label: str | None
+    ) -> NoteVersion:
+        with self._lock:
+            self._require_scenario(series_id, scenario_id)
+            versions = self._note_versions.get(scenario_id, [])
+            return _relabel(versions, version_id, label)
+
+    # --- series and per-game notes --------------------------------------------
+
+    def list_series_notes(self, series_id: int) -> list[SeriesNotes]:
+        with self._lock:
+            self._require_series(series_id)
+            notes = [note for key, note in self._series_notes.items() if key[0] == series_id]
+            return sorted(notes, key=lambda note: note.game_number)
+
+    def update_series_notes(self, series_id: int, game_number: int, notes: str) -> SeriesNotes:
+        with self._lock:
+            self._require_series(series_id)
+            key = (series_id, game_number)
+            current = self._series_notes.get(key)
+            if current is not None and current.notes == notes:
+                return current
+            now = _now()
+            updated = SeriesNotes(
+                series_id=series_id, game_number=game_number, notes=notes, updated_at=now
+            )
+            self._series_notes[key] = updated
+            versions = self._series_note_versions.setdefault(key, [])
+            versions.append(
+                SeriesNoteVersion(
+                    id=next(self._series_note_version_ids),
+                    series_id=series_id,
+                    game_number=game_number,
+                    notes=notes,
+                    saved_at=now,
+                )
+            )
+            del versions[:-NOTES_HISTORY_LIMIT]
+            return updated
+
+    def list_series_note_versions(
+        self, series_id: int, game_number: int
+    ) -> list[SeriesNoteVersion]:
+        with self._lock:
+            self._require_series(series_id)
+            return list(reversed(self._series_note_versions.get((series_id, game_number), [])))
+
+    def label_series_note_version(
+        self, series_id: int, game_number: int, version_id: int, label: str | None
+    ) -> SeriesNoteVersion:
+        with self._lock:
+            self._require_series(series_id)
+            versions = self._series_note_versions.get((series_id, game_number), [])
+            return _relabel(versions, version_id, label)
 
     def store_result(
         self, series_id: int, scenario_id: int, result: ScenarioRunResult
@@ -215,6 +311,7 @@ class SeriesStore:
         with self._lock:
             self._require_scenario(series_id, scenario_id)
             del self._scenarios[series_id][scenario_id]
+            self._note_versions.pop(scenario_id, None)
 
     # --- helpers (call with the lock held) ----------------------------------
 
@@ -237,3 +334,14 @@ class SeriesStore:
 
 store = SeriesStore()
 
+
+
+def _relabel[V: (NoteVersion, SeriesNoteVersion)](
+    versions: list[V], version_id: int, label: str | None
+) -> V:
+    """Rename one version in place (call with the lock held)."""
+    for index, version in enumerate(versions):
+        if version.id == version_id:
+            versions[index] = version.model_copy(update={"label": label})
+            return versions[index]
+    raise NoteVersionNotFoundError

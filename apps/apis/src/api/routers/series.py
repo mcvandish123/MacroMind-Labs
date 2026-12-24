@@ -1,13 +1,16 @@
 """Series Setup: series settings, map scenarios, runs, notes and the planner handoff."""
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Path, Response, status
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
 from api.core.config import settings
 from api.schemas.planner import PlannerDraft
 from api.schemas.series import (
+    MAX_GAMES_PER_SERIES,
     MapLayout,
+    NoteVersion,
+    NoteVersionLabelUpdate,
     PlannerHandoff,
     Scenario,
     ScenarioCreate,
@@ -17,12 +20,15 @@ from api.schemas.series import (
     ScenarioSave,
     Series,
     SeriesGridTeams,
+    SeriesNotes,
+    SeriesNoteVersion,
     SeriesSetupCreate,
     SeriesUpdate,
 )
 from api.services.draft_rules import DraftRuleError, validate_snapshot
 from api.services.series_map_simulation import map_layout, run_scenario
 from api.services.series_store import (
+    NoteVersionNotFoundError,
     ScenarioLimitError,
     ScenarioNotFoundError,
     SeriesNotFoundError,
@@ -44,6 +50,10 @@ def _series_not_found() -> HTTPException:
 
 def _scenario_not_found() -> HTTPException:
     return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=SCENARIO_NOT_FOUND)
+
+
+def _version_not_found() -> HTTPException:
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notes version not found.")
 
 
 def _get_series(series_id: int) -> Series:
@@ -212,6 +222,100 @@ def update_scenario_notes(
         raise _series_not_found() from None
     except ScenarioNotFoundError:
         raise _scenario_not_found() from None
+
+
+@router.get(
+    "/{series_id}/scenarios/{scenario_id}/notes/history", response_model=list[NoteVersion]
+)
+def list_scenario_note_versions(series_id: int, scenario_id: int) -> list[NoteVersion]:
+    """Every saved version of the scenario's coach notes, newest first."""
+    try:
+        return store.list_note_versions(series_id, scenario_id)
+    except SeriesNotFoundError:
+        raise _series_not_found() from None
+    except ScenarioNotFoundError:
+        raise _scenario_not_found() from None
+
+
+@router.patch(
+    "/{series_id}/scenarios/{scenario_id}/notes/history/{version_id}",
+    response_model=NoteVersion,
+)
+def label_scenario_note_version(
+    series_id: int, scenario_id: int, version_id: int, body: NoteVersionLabelUpdate
+) -> NoteVersion:
+    """Name a saved version of the notes, e.g. "Before scrim"."""
+    try:
+        return store.label_note_version(series_id, scenario_id, version_id, body.label)
+    except SeriesNotFoundError:
+        raise _series_not_found() from None
+    except ScenarioNotFoundError:
+        raise _scenario_not_found() from None
+    except NoteVersionNotFoundError:
+        raise _version_not_found() from None
+
+
+# --- series-wide and per-game notes (game 0 is the whole series) ------------
+
+GameNumber = Path(ge=0, le=MAX_GAMES_PER_SERIES, description="0 for the whole series")
+
+
+def _check_game(series_id: int, game_number: int) -> None:
+    series = _get_series(series_id)
+    if game_number > series.best_of:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"This series has only {series.best_of} games.",
+        )
+
+
+@router.get("/{series_id}/notes", response_model=list[SeriesNotes])
+def list_series_notes(series_id: int) -> list[SeriesNotes]:
+    """Saved series and game notes. A game with no notes yet is left out."""
+    try:
+        return store.list_series_notes(series_id)
+    except SeriesNotFoundError:
+        raise _series_not_found() from None
+
+
+@router.put("/{series_id}/notes/{game_number}", response_model=SeriesNotes)
+def update_series_notes(
+    series_id: int, body: ScenarioNotesUpdate, game_number: int = GameNumber
+) -> SeriesNotes:
+    _check_game(series_id, game_number)
+    try:
+        return store.update_series_notes(series_id, game_number, body.notes)
+    except SeriesNotFoundError:
+        raise _series_not_found() from None
+
+
+@router.get("/{series_id}/notes/{game_number}/history", response_model=list[SeriesNoteVersion])
+def list_series_note_versions(
+    series_id: int, game_number: int = GameNumber
+) -> list[SeriesNoteVersion]:
+    _check_game(series_id, game_number)
+    try:
+        return store.list_series_note_versions(series_id, game_number)
+    except SeriesNotFoundError:
+        raise _series_not_found() from None
+
+
+@router.patch(
+    "/{series_id}/notes/{game_number}/history/{version_id}", response_model=SeriesNoteVersion
+)
+def label_series_note_version(
+    series_id: int,
+    version_id: int,
+    body: NoteVersionLabelUpdate,
+    game_number: int = GameNumber,
+) -> SeriesNoteVersion:
+    _check_game(series_id, game_number)
+    try:
+        return store.label_series_note_version(series_id, game_number, version_id, body.label)
+    except SeriesNotFoundError:
+        raise _series_not_found() from None
+    except NoteVersionNotFoundError:
+        raise _version_not_found() from None
 
 
 @router.post(

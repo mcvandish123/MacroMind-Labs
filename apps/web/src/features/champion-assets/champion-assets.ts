@@ -11,6 +11,8 @@ export type ChampionArt = {
   square: string;
   /** 308×560 base-skin loading screen art. */
   loading: string;
+  /** 380×380 base-skin face, centred and facing the camera (Series Setup map icons). */
+  tile: string;
 };
 
 export const ASSET_ROOT = "/assets";
@@ -50,6 +52,7 @@ for (const { id, name } of manifest.champions) {
     displayName: name,
     square: `${ASSET_ROOT}/champions/square/${id}.png`,
     loading: `${ASSET_ROOT}/champions/loading/${id}_0.jpg`,
+    tile: `${ASSET_ROOT}/champions/tiles/${id}_0.jpg`,
   };
   // Match on the display name ("Wukong") and the Data Dragon id ("MonkeyKing").
   artByName.set(normalize(name), art);

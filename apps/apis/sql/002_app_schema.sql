@@ -41,8 +41,49 @@ alter table app.scenarios add column if not exists
 
 create index if not exists scenarios_series_idx on app.scenarios (series_id);
 
+-- Coach notes history: one row per saved version (the backend keeps the newest 50).
+create table if not exists app.scenario_note_versions (
+    id          bigint generated always as identity primary key,
+    scenario_id bigint not null references app.scenarios on delete cascade,
+    notes       text not null,
+    saved_at    timestamptz not null default now()
+);
+
+create index if not exists scenario_note_versions_scenario_idx
+    on app.scenario_note_versions (scenario_id, id desc);
+
+-- Optional name for a saved notes version, e.g. "Before scrim".
+alter table app.scenario_note_versions add column if not exists label text;
+
+-- Timeline: map snapshots at game times (e.g. 3:00, 6:00, 14:00) for each scenario.
+alter table app.scenarios add column if not exists steps jsonb not null default '[]'::jsonb;
+
+-- Notes for the whole series (game_number 0) and for each game of it (1-5).
+create table if not exists app.series_notes (
+    series_id   bigint not null references app.series on delete cascade,
+    game_number smallint not null check (game_number between 0 and 5),
+    notes       text not null default '',
+    updated_at  timestamptz not null default now(),
+    primary key (series_id, game_number)
+);
+
+create table if not exists app.series_note_versions (
+    id          bigint generated always as identity primary key,
+    series_id   bigint not null references app.series on delete cascade,
+    game_number smallint not null check (game_number between 0 and 5),
+    notes       text not null,
+    label       text,
+    saved_at    timestamptz not null default now()
+);
+
+create index if not exists series_note_versions_idx
+    on app.series_note_versions (series_id, game_number, id desc);
+
 -- Backstop if the Data API is ever turned on: no access for the public API roles.
 alter table app.series enable row level security;
 alter table app.scenarios enable row level security;
+alter table app.scenario_note_versions enable row level security;
+alter table app.series_notes enable row level security;
+alter table app.series_note_versions enable row level security;
 revoke all on schema app from anon, authenticated;
 revoke all on all tables in schema app from anon, authenticated;
