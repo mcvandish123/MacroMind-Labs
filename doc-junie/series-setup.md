@@ -61,4 +61,4 @@
 - **Changed:** Nothing in Junie's code was edited by hand. The Figma only shows "Early Game", so Mid Game, Late Game and the limit of 10 markers are our own choices.
 - **Result:** 166 backend tests and ruff pass. The new column was added to the live Supabase and checked there with a temporary series that was then deleted. The saved series did not change.
 - **Time saved:** Not measured
-- **PR:** Pending (feature/scenario-game-type)
+- **PR:** [#26](https://github.com/mcvandish123/MacroMind-Labs/pull/26)
