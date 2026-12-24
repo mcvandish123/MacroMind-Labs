@@ -1,9 +1,11 @@
 import Image from "next/image";
 import Link from "next/link";
 
-export type NavPage = "home" | "series-setup" | "series-planner" | "scouting" | "practice";
+export type NavPage = "home" | "series-setup" | "series-planner" | "scouting" | "practice" | "prep-day";
 
-const NAV_LINKS: { page: NavPage; label: string; href: string }[] = [
+export type NavLinkItem = { page: NavPage; label: string; href: string };
+
+const NAV_LINKS: NavLinkItem[] = [
   { page: "home", label: "Home", href: "/" },
   { page: "series-setup", label: "Series Setup", href: "/series-setup" },
   { page: "series-planner", label: "Series Planner", href: "/series-planner" },
@@ -15,10 +17,13 @@ const NAV_LINKS: { page: NavPage; label: string; href: string }[] = [
 export default function NavBar({
   current,
   hrefs = {},
+  links = NAV_LINKS,
 }: {
   current?: NavPage;
   /** Per-page link overrides, e.g. the planner link carrying the current series ID. */
   hrefs?: Partial<Record<NavPage, string>>;
+  /** Optional link set for pages with their own navigation design; defaults to the shared five links. */
+  links?: NavLinkItem[];
 }) {
   return (
     <header className="border-b border-[#785A28]/55 bg-[#071120]/95">
@@ -38,7 +43,7 @@ export default function NavBar({
           </span>
         </Link>
         <nav aria-label="Primary navigation" className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-          {NAV_LINKS.map(({ page, label, href }) =>
+          {links.map(({ page, label, href }) =>
             page === current ? (
               <span aria-current="page" className="border-b border-amber-300 py-1 font-semibold text-amber-200" key={page}>
                 {label}

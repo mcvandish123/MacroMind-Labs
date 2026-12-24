@@ -7,6 +7,7 @@ from api.schemas.scouting import (
     ScoutingMatchup,
     ScoutingReport,
     ScoutingSide,
+    ScoutingSituations,
     ScoutingSummaryNormalizeRequest,
     ScoutingTeamsResponse,
 )
@@ -45,6 +46,17 @@ def get_scouting_report(
         game_number=game_number,
         score_before=score_before,
     )
+
+
+@router.get("/situations", response_model=ScoutingSituations)
+def get_scouting_situations(
+    team_id: Annotated[str, Query(min_length=1, max_length=128, pattern=r".*\S.*")],
+    *,
+    limit: Annotated[int, Query(ge=1, le=10)] = 5,
+    service: Annotated[ScoutingStatsService, Depends(get_scouting_stats_service)],
+) -> ScoutingSituations:
+    """Return one team's top picks and bans split by side, game number and series standing."""
+    return service.get_situations(team_id, limit=limit)
 
 
 @router.get("/matchup", response_model=ScoutingMatchup)

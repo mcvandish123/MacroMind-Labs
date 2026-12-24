@@ -5,6 +5,7 @@ import type {
   ScoutingMatchupRequest,
   ScoutingReportRequestFilters,
   ScoutingReportResponse,
+  ScoutingSituations,
   ScoutingTeamsResponse,
 } from "./api-types";
 
@@ -28,8 +29,12 @@ export type {
   ScoutingReportResponse,
   ScoutingSampleCounts,
   ScoutingSide,
+  ScoutingSituations,
   ScoutingTeamOption,
   ScoutingTeamsResponse,
+  SituationDimension,
+  SituationGroup,
+  SituationSlice,
 } from "./api-types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
@@ -413,6 +418,10 @@ export const api = {
     if (filters.game_number !== undefined) params.set("game_number", String(filters.game_number));
     if (filters.score_before) params.set("score_before", filters.score_before);
     return request<ScoutingReportResponse>(`/scouting/report?${params.toString()}`);
+  },
+  getScoutingSituations: (teamId: string, limit = 5) => {
+    const params = new URLSearchParams({ team_id: teamId, limit: String(limit) });
+    return request<ScoutingSituations>(`/scouting/situations?${params.toString()}`);
   },
   getScoutingMatchup: (filters: ScoutingMatchupRequest) => {
     const params = new URLSearchParams({

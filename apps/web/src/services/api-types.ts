@@ -159,3 +159,33 @@ export type ScoutingReportResponse = {
   warnings: string[];
   methodology: string[];
 };
+
+export type SituationDimension = "side" | "game_number" | "series_standing";
+
+export type SituationSlice = {
+  key: string;
+  label: string;
+  filter_matched_team_games: number;
+  complete_draft_games: number;
+  picks: ChampionObservation[];
+  bans: ChampionObservation[];
+  confidence: ScoutingConfidence;
+};
+
+export type SituationGroup = {
+  dimension: SituationDimension;
+  slices: SituationSlice[];
+  unknown_games: number;
+};
+
+export type ScoutingSituations = {
+  status: ScoutingDataStatus;
+  team_id: string;
+  team_name: string | null;
+  overall: SituationSlice;
+  by_side: SituationGroup;
+  by_game_number: SituationGroup;
+  by_series_standing: SituationGroup;
+  warnings: string[];
+  methodology: string[];
+};

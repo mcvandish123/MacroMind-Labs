@@ -1,260 +1,56 @@
 "use client";
 
-
-import NavBar from "@/components/NavBar";
-import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import NavBar, { type NavLinkItem } from "@/components/NavBar";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import GameSummaryPanel from "./GameSummaryPanel";
-import ConfidenceBadge from "./ConfidenceBadge";
 import { api } from "@/services/api";
 import type {
   ChampionCatalogItem,
-  ChampionObservation,
-  RecentChampionChange,
-  ScoutingConfidenceTier,
   ScoutingReportRequestFilters,
   ScoutingReportResponse,
   ScoutingSide,
+  ScoutingSituations,
   ScoutingTeamOption,
   ScoutingTeamsResponse,
   PlannerDraft,
   Series,
 } from "@/services/api";
 import { matchGridTeam } from "@/app/series-planner/planner-state";
+import FearlessFallbacks from "./components/FearlessFallbacks";
+import PrepDayTabs from "./components/PrepDayTabs";
+import RecentChangesSection from "./components/RecentChangesSection";
+import ReportControls, { type FocusTeam } from "./components/ReportControls";
+import ReportSettings from "./components/ReportSettings";
+import SituationBreakdown from "./components/SituationBreakdown";
+import TeamComparisonCard, { CoverageNotes } from "./components/TeamComparisonCard";
+import { lato } from "./fonts";
+import type { DraftKind } from "./report-view-model";
 
 const EMPTY_TEAMS: ScoutingTeamOption[] = [];
 const SCORE_PATTERN = /^\d{1,3}-\d{1,3}$/;
 const GAME_NUMBER_PATTERN = /^[1-9]\d*$/;
+const SUMMARIES_PANEL_ID = "scout-game-summaries";
+
+/** The four Figma "Upper blue glow" ellipses (1765×842, 22% #4AA6E5) at their frame offsets. */
+const PAGE_GLOWS = [372, 824, 1494, 2114]
+  .map((y) => `radial-gradient(882px 421px at 50% ${y}px, rgba(74, 166, 229, 0.22), rgba(74, 166, 229, 0))`)
+  .join(", ");
+
+const FIELD_CLASS =
+  "w-full rounded-md border border-[#785A28] bg-[#010A13] px-3 py-2.5 text-sm text-[#F0E6D2] outline-none placeholder:text-[#5B5A56] focus:border-[#C8AA6E] focus:ring-2 focus:ring-[#C8AA6E]/30 disabled:opacity-50";
 
 function displayTeamName(team: ScoutingTeamOption): string {
   return team.name ? `${team.name} · ${team.team_id}` : team.team_id;
 }
 
-function confidenceLabel(tier: ScoutingConfidenceTier): string {
-  switch (tier) {
-    case "high":
-      return "High sample";
-    case "medium":
-      return "Medium sample";
-    case "low":
-      return "Low sample";
-    default:
-      return "Insufficient data";
-  }
-}
-
-
-function ObservationList({
-  title,
-  observations,
-}: {
-  title: string;
-  observations: ChampionObservation[];
-}) {
-  const topObservations = observations.slice(0, 5);
-
-  return (
-    <section aria-label={title} className="rounded-lg border border-[#785A28]/50 bg-[#06101f] p-4">
-      <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xs font-bold uppercase tracking-[0.2em] text-[#e7d5aa]">{title}</h3>
-        <span className="text-[10px] uppercase tracking-wider text-slate-500">Top 5 · complete drafts</span>
-      </header>
-      {topObservations.length === 0 ? (
-        <p className="rounded-md border border-slate-800 bg-[#081426] px-3 py-4 text-xs text-slate-400">
-          No {title.toLowerCase()} with complete draft coverage in this sample.
-        </p>
-      ) : (
-        <ol className="space-y-3">
-          {topObservations.map((observation) => (
-            <li className="space-y-1.5" key={observation.champion_id}>
-              <div className="flex items-baseline justify-between gap-3 text-xs">
-                <span className="min-w-0 truncate font-medium text-slate-100">
-                  {observation.champion_name ?? observation.champion_id}
-                </span>
-                <span className="shrink-0 tabular-nums text-[#e6c982]">
-                  {observation.count}/{observation.denominator} · {Math.round(observation.rate * 100)}%
-                </span>
-              </div>
-              <div
-                aria-hidden="true"
-                className="h-1.5 overflow-hidden rounded-full bg-slate-800"
-              >
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#4aa6e5] to-[#c8aa6e]"
-                  style={{ width: `${Math.min(100, Math.max(0, observation.rate * 100))}%` }}
-                />
-              </div>
-              <p className="text-[10px] text-slate-500">
-                {confidenceLabel(observation.confidence)} · sample n={observation.sample_size}
-              </p>
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
-  );
-}
-
-function RecentChangeRow({ change }: { change: RecentChampionChange }) {
-  const difference = Math.round(change.rate_delta * 100);
-  const verb = difference > 0 ? "more often" : "less often";
-
-  return (
-    <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-slate-800/80 py-2 last:border-0">
-      <span className="text-xs text-slate-200">
-        <span className="mr-2 rounded border border-slate-700 px-1.5 py-0.5 text-[9px] uppercase text-slate-400">
-          {change.kind}
-        </span>
-        {change.champion_name ?? change.champion_id}
-      </span>
-      <span className={`text-xs font-semibold tabular-nums ${difference > 0 ? "text-teal-200" : "text-amber-200"}`}>
-        {Math.abs(difference)} pp {verb}
-      </span>
-    </li>
-  );
-}
-
-function RecentChangesPanel({ report }: { report: ScoutingReportResponse }) {
-  const changes = report.recent_changes;
-  const periodText = `${changes.recent_games} recent / ${changes.previous_games} previous games`;
-
-  return (
-    <section className="rounded-lg border border-[#785A28]/45 bg-[#091428] p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xs font-bold uppercase tracking-[0.2em] text-[#e7d5aa]">Recent changes</h3>
-        <span className="text-[10px] text-slate-500">{periodText}</span>
-      </div>
-      {changes.status === "available" ? (
-        <>
-          <p className="mt-2 text-[10px] text-slate-500">
-            Latest dated period vs the preceding period · {changes.recent_start?.slice(0, 10) ?? "—"} to {changes.recent_end?.slice(0, 10) ?? "—"}
-          </p>
-          {changes.items.length === 0 ? (
-            <p className="mt-3 text-xs text-slate-400">No pick or ban rate differences in these periods.</p>
-          ) : (
-            <ul className="mt-2">
-              {changes.items.slice(0, 6).map((change) => (
-                <RecentChangeRow change={change} key={`${change.kind}-${change.champion_id}`} />
-              ))}
-            </ul>
-          )}
-        </>
-      ) : (
-        <p aria-live="polite" className="mt-3 text-xs leading-5 text-slate-400">
-          {changes.message ?? "Recent comparisons are unavailable."} Both periods need at least five dated games before changes are shown.
-        </p>
-      )}
-    </section>
-  );
-}
-
-function ScoutingPanel({
-  team,
-  report,
-  loading,
-  error,
-}: {
-  team: ScoutingTeamOption | undefined;
-  report: ScoutingReportResponse | null;
-  loading: boolean;
-  error: string | null;
-}) {
-  const label = team?.name ?? team?.team_id ?? "Selected team";
-
-  return (
-    <article className="min-w-0 rounded-lg border border-[#785A28]/70 bg-[#091428]/95 p-4 shadow-xl shadow-black/20 sm:p-5">
-      <header className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-[#785A28]/30 pb-3">
-        <div className="min-w-0">
-          <p className="text-[10px] uppercase tracking-[0.28em] text-[#8edfd6]">Team scouting</p>
-          <h2 className="mt-1 truncate text-xl font-bold text-[#f4e9cf]">{label}</h2>
-          <p className="mt-1 break-all text-[10px] text-slate-500">GRID team ID · {team?.team_id ?? "not selected"}</p>
-        </div>
-        {report ? (
-          <div className="flex flex-wrap gap-2">
-            <ConfidenceBadge tier={report.pick_confidence.tier} sampleSize={report.pick_confidence.sample_size} />
-            <ConfidenceBadge tier={report.ban_confidence.tier} sampleSize={report.ban_confidence.sample_size} />
-          </div>
-        ) : null}
-      </header>
-
-      {loading ? (
-        <p aria-live="polite" className="rounded-md border border-slate-800 bg-[#06101f] p-5 text-sm text-slate-300" role="status">
-          Loading historical scouting data…
-        </p>
-      ) : error ? (
-        <p className="rounded-md border border-rose-400/40 bg-rose-950/30 p-4 text-sm text-rose-100" role="alert">
-          {error}
-        </p>
-      ) : !report ? (
-        <p className="rounded-md border border-slate-800 bg-[#06101f] p-5 text-sm text-slate-400">
-          Choose two different GRID teams to compare historical drafts.
-        </p>
-      ) : report.status === "unavailable" ? (
-        <div className="space-y-3 rounded-md border border-amber-300/40 bg-amber-950/20 p-4">
-          <p className="text-sm font-semibold text-amber-100">Historical data unavailable</p>
-          <p className="text-xs leading-5 text-slate-300">{report.warnings[0] ?? "No valid GRID sessions were found for this team."}</p>
-        </div>
-      ) : report.status === "empty" ? (
-        <p className="rounded-md border border-slate-800 bg-[#06101f] p-5 text-sm text-slate-300" role="status">
-          No completed historical games are available for this team and filter set.
-        </p>
-      ) : (
-        <>
-          {report.status === "partial" ? (
-            <p className="mb-4 rounded-md border border-amber-300/40 bg-amber-950/20 px-3 py-2 text-xs leading-5 text-amber-100" role="status">
-              Partial GRID coverage: available observations are shown, but some series, drafts, or filter fields may be incomplete.
-            </p>
-          ) : null}
-          <div className="mb-4 grid grid-cols-2 gap-2 text-center">
-            <div className="rounded-md border border-slate-800 bg-[#06101f] p-3">
-              <p className="text-[10px] uppercase tracking-wider text-slate-500">Matched games</p>
-              <p className="mt-1 text-lg font-bold tabular-nums text-white">{report.samples.filter_matched_team_games}</p>
-            </div>
-            <div className="rounded-md border border-slate-800 bg-[#06101f] p-3">
-              <p className="text-[10px] uppercase tracking-wider text-slate-500">Complete drafts</p>
-              <p className="mt-1 text-lg font-bold tabular-nums text-white">{report.coverage.complete_draft_games}</p>
-            </div>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <ObservationList observations={report.picks} title="Most picked" />
-            <ObservationList observations={report.bans} title="Most banned" />
-          </div>
-
-          <div className="mt-3 grid gap-3 xl:grid-cols-2">
-            <section className="rounded-lg border border-slate-800 bg-[#06101f] p-4">
-              <h3 className="text-xs font-bold uppercase tracking-[0.2em] text-[#e7d5aa]">Fearless fallbacks</h3>
-              <p className="mt-3 text-xs leading-5 text-slate-400">
-                Unsupported by the inspected GRID fields. {report.fearless_fallback.message} No fallback behavior or recommendation is inferred.
-              </p>
-            </section>
-            <RecentChangesPanel report={report} />
-          </div>
-
-          <details className="mt-3 rounded-lg border border-slate-800 bg-[#06101f] p-3">
-            <summary className="cursor-pointer text-xs font-semibold text-slate-300 focus-visible:outline-2 focus-visible:outline-[#c8aa6e]">
-              Coverage and methodology
-            </summary>
-            <div className="mt-3 space-y-2 text-[11px] leading-5 text-slate-400">
-              <p>
-                Pick denominator: {report.samples.pick_denominator}; ban denominator: {report.samples.ban_denominator}. Counts are distinct team-games, and rates use only complete draft coverage.
-              </p>
-              <p>
-                Coverage: {report.coverage.partial_draft_games} partial drafts, {report.coverage.missing_draft_games} missing drafts, {report.coverage.games_without_dates} games without dates, {report.coverage.games_without_side} games without side, and {report.coverage.games_without_pre_game_score} without a pre-game score.
-              </p>
-              {report.unsupported_fields.length > 0 ? (
-                <p>Unsupported fields: {report.unsupported_fields.join(", ")}.</p>
-              ) : null}
-              <ul className="list-disc space-y-1 pl-4">
-                {report.methodology.map((item) => <li key={item}>{item}</li>)}
-              </ul>
-            </div>
-          </details>
-        </>
-      )}
-    </article>
-  );
+function prepDayLinks(seriesId: number | null): NavLinkItem[] {
+  const query = seriesId !== null ? `?seriesId=${seriesId}` : "";
+  return [
+    { page: "home", label: "Home", href: "/" },
+    { page: "prep-day", label: "Prep Day", href: `/series-setup${query}` },
+    { page: "practice", label: "AI Rival Coach", href: "/practice" },
+  ];
 }
 
 function directoryMessage(response: ScoutingTeamsResponse): string {
@@ -273,6 +69,8 @@ type SeriesContextResult = {
   draft: PlannerDraft | null;
   error: string | null;
 };
+
+type SituationsEntry = { data: ScoutingSituations; error: null } | { data: null; error: string };
 
 export default function ScoutReport({
   initialSeriesId,
@@ -296,6 +94,14 @@ export default function ScoutReport({
     reports: { primary: ScoutingReportResponse; opponent: ScoutingReportResponse };
   } | null>(null);
   const [reportRequestError, setReportRequestError] = useState<{ key: string; message: string } | null>(null);
+  const [focusTeam, setFocusTeam] = useState<FocusTeam>("opponent");
+  const [situationKind, setSituationKind] = useState<DraftKind>("pick");
+  const [situationsByTeam, setSituationsByTeam] = useState<Record<string, SituationsEntry>>({});
+  const [settingsOpen, setSettingsOpen] = useState(initialSeriesId === null);
+  const [summariesOpen, setSummariesOpen] = useState(false);
+  const pendingSituations = useRef(new Set<string>());
+  const summariesButtonRef = useRef<HTMLButtonElement>(null);
+  const summariesPanelRef = useRef<HTMLElement>(null);
 
   const teams = teamsResponse?.teams ?? EMPTY_TEAMS;
   const seriesContext = seriesContextResult?.seriesId === initialSeriesId ? seriesContextResult : null;
@@ -346,6 +152,7 @@ export default function ScoutReport({
           ? seriesResult.reason.message
           : "The requested series could not be found.";
         setSeriesContextResult({ seriesId: initialSeriesId, series: null, draft: null, error });
+        setSettingsOpen(true);
         setDefaultTeams();
         return;
       }
@@ -368,6 +175,7 @@ export default function ScoutReport({
       ) ?? "";
       setPrimaryTeamId(teamAId);
       setOpponentTeamId(teamBId);
+      if (!teamAId || !teamBId) setSettingsOpen(true);
       if (savedDraft) {
         const score = savedDraft.main.completed_games.reduce(
           (current, game) => ({ ...current, [game.winner]: current[game.winner] + 1 }),
@@ -478,74 +286,123 @@ export default function ScoutReport({
     return () => { active = false; };
   }, [reportRequest]);
 
+  // Situational breakdowns cover a team's whole GRID history, so they are cached per team and reused when toggling.
+  const focusTeamId = focusTeam === "primary" ? primaryTeamId : opponentTeamId;
+  const situationsReady = !teamsLoading && Boolean(focusTeamId) && primaryTeamId !== opponentTeamId;
+  const situationsEntry = situationsReady ? situationsByTeam[focusTeamId] : undefined;
+  const hasSituationsEntry = situationsEntry !== undefined;
+
+  useEffect(() => {
+    if (!situationsReady || hasSituationsEntry || pendingSituations.current.has(focusTeamId)) return;
+    const pending = pendingSituations.current;
+    pending.add(focusTeamId);
+    api.getScoutingSituations(focusTeamId)
+      .then((data) => {
+        setSituationsByTeam((current) => ({ ...current, [focusTeamId]: { data, error: null } }));
+      })
+      .catch((error: unknown) => {
+        setSituationsByTeam((current) => ({
+          ...current,
+          [focusTeamId]: {
+            data: null,
+            error: error instanceof Error ? error.message : "Unable to load situational breakdowns.",
+          },
+        }));
+      })
+      .finally(() => pending.delete(focusTeamId));
+  }, [focusTeamId, hasSituationsEntry, situationsReady]);
+
+  const closeSummaries = useCallback(() => {
+    setSummariesOpen(false);
+    summariesButtonRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (!summariesOpen) return;
+    summariesPanelRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeSummaries();
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [closeSummaries, summariesOpen]);
+
   const opponentChoices = teams.filter((team) => team.team_id !== primaryTeamId);
+  const primaryName = primaryTeam?.name ?? (primaryTeamId || "Team");
+  const opponentName = opponentTeam?.name ?? (opponentTeamId || "Opponent");
+  const focusName = focusTeam === "primary" ? primaryName : opponentName;
+  const focusReport = focusTeam === "primary" ? reports.primary : reports.opponent;
+  const linkedSeriesId = series?.id ?? initialSeriesId;
+  const plannerHref = linkedSeriesId !== null ? `/series-planner?seriesId=${linkedSeriesId}` : "/series-planner";
+  const navLinks = useMemo(() => prepDayLinks(linkedSeriesId), [linkedSeriesId]);
+  const settingsSummary = [
+    primaryTeamId && opponentTeamId ? `${primaryName} vs ${opponentName}` : "Choose teams",
+    side ? `${side === "blue" ? "Blue" : "Red"} side` : "All sides",
+    gameNumber ? `Game ${gameNumber}` : "Any game",
+    scoreBefore.trim() ? `Score ${scoreBefore.trim()}` : "Any score",
+  ].join(" · ");
 
   return (
-    <main
-      className="relative min-h-screen overflow-hidden bg-[#050d19] text-slate-100"
-      style={{
-        backgroundImage: "radial-gradient(circle at 14% 0%, rgba(74,166,229,0.22), transparent 34%), linear-gradient(160deg, #071525 0%, #050d19 62%, #091428 100%)",
-      }}
-    >
-      <div aria-hidden="true" className="pointer-events-none absolute -left-24 top-32 h-72 w-72 rounded-full bg-[#4aa6e5]/10 blur-[100px]" />
-      <div aria-hidden="true" className="pointer-events-none absolute -right-20 top-[38rem] h-80 w-80 rounded-full bg-[#c8aa6e]/10 blur-[110px]" />
+    <main className={`${lato.className} relative min-h-screen overflow-x-clip bg-[#010A13] text-[#F0E6D2]`}>
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ backgroundImage: PAGE_GLOWS }} />
       <div className="relative">
-        <NavBar
-          current="scouting"
-          hrefs={initialSeriesId !== null ? { "series-planner": `/series-planner?seriesId=${initialSeriesId}` } : undefined}
-        />
+        <NavBar current="prep-day" links={navLinks} />
 
-        <div className="mx-auto max-w-[1279px] space-y-6 px-4 py-7 sm:px-6 sm:py-9 lg:px-8">
-          <section aria-labelledby="scout-title" className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="text-[10px] uppercase tracking-[0.34em] text-[#8edfd6]">Historical draft intelligence</p>
-              <h1 className="mt-2 font-display text-3xl font-bold uppercase tracking-wide text-amber-100 sm:text-4xl" id="scout-title">Scout Report</h1>
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">
-                Compare observed pick and ban patterns from valid GRID game records. Rates describe historical samples, not recommendations or probabilities.
+        <div className="mx-auto w-full max-w-[1344px] px-4 pb-16 sm:px-6 lg:px-8">
+          <section aria-labelledby="scout-title" className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pb-3 pt-8 sm:pt-9">
+            <div className="min-w-0">
+              <h1 className="font-display text-[28px] font-bold uppercase leading-[38px] tracking-[0.3px] text-[#F0E6D2] sm:text-[32px] sm:leading-[42px]" id="scout-title">
+                Scout Report
+              </h1>
+              <p className="mt-1 max-w-2xl text-sm leading-[22px] text-[#A09B8C]">
+                Observed pick and ban patterns from valid GRID game records. Rates describe historical samples, not recommendations or probabilities.
               </p>
+              {series ? (
+                <p className="mt-1 text-xs leading-[18px] text-[#C8AA6E]">
+                  Series {series.id} · {series.blue_team} vs {series.red_team}
+                </p>
+              ) : null}
             </div>
-            <span className="rounded border border-[#785A28]/60 bg-[#091428]/75 px-3 py-2 text-[10px] uppercase tracking-[0.18em] text-[#e7d5aa]">
-              GRID historical data
-            </span>
+            <PrepDayTabs seriesId={linkedSeriesId} />
           </section>
 
-          {series ? (
-            <section aria-label="Current series" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-teal-300/40 bg-teal-950/20 px-4 py-3">
-              <p className="text-sm font-semibold text-teal-100">
-                Series {series.id} · {series.blue_team} vs {series.red_team}
-              </p>
-              <Link
-                className="rounded border border-teal-300/40 px-3 py-1.5 text-xs font-semibold text-teal-100 hover:bg-teal-950/40 focus-visible:outline-2 focus-visible:outline-teal-300"
-                href={`/series-planner?seriesId=${series.id}`}
-              >
-                Back to Series Planner
-              </Link>
-            </section>
-          ) : null}
           {seriesContextLoading ? (
-            <p className="rounded border border-slate-800 bg-[#091428]/80 px-4 py-3 text-xs text-slate-300" role="status">
+            <p className="mb-3 rounded-lg border-[0.8px] border-[#785A28] bg-[#091428]/80 px-4 py-3 text-xs text-[#A09B8C]" role="status">
               Loading series {initialSeriesId} and its saved draft…
             </p>
           ) : null}
           {invalidSeriesId ? (
-            <p className="rounded border border-amber-300/40 bg-amber-950/20 px-4 py-3 text-xs leading-5 text-amber-100" role="alert">
-              The seriesId parameter is invalid. Choose teams manually to continue.
+            <p className="mb-3 rounded-lg border-[0.8px] border-[#C89B3C] bg-[#091428]/80 px-4 py-3 text-xs leading-5 text-[#F0E6D2]" role="alert">
+              The seriesId parameter is invalid. Choose teams manually in Report settings to continue.
             </p>
           ) : null}
           {seriesContext?.error ? (
-            <p className="rounded border border-amber-300/40 bg-amber-950/20 px-4 py-3 text-xs leading-5 text-amber-100" role="alert">
+            <p className="mb-3 rounded-lg border-[0.8px] border-[#C89B3C] bg-[#091428]/80 px-4 py-3 text-xs leading-5 text-[#F0E6D2]" role="alert">
               {seriesContext.series
                 ? `The series loaded, but its saved draft could not be read: ${seriesContext.error}`
                 : `Series ${initialSeriesId} could not be loaded. Choose teams manually to continue: ${seriesContext.error}`}
             </p>
           ) : null}
 
-          <section aria-label="Report controls" className="rounded-lg border border-[#785A28]/60 bg-[#091428]/90 p-4 shadow-lg shadow-black/20 sm:p-5">
+          <ReportControls
+            focusTeam={focusTeam}
+            onFocusTeamChange={setFocusTeam}
+            onToggleSummaries={() => (summariesOpen ? closeSummaries() : setSummariesOpen(true))}
+            plannerHref={plannerHref}
+            primaryLabel={primaryTeam?.name ?? "Team"}
+            showingLabel={`Showing ${focusName}`}
+            summariesButtonRef={summariesButtonRef}
+            summariesOpen={summariesOpen}
+            summariesPanelId={SUMMARIES_PANEL_ID}
+            teamsReady={!teamsLoading && teams.length > 0}
+          />
+
+          <ReportSettings onToggle={() => setSettingsOpen((open) => !open)} open={settingsOpen} summary={settingsSummary}>
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-              <label className="space-y-1.5 text-xs font-medium text-slate-300">
+              <label className="space-y-1.5 text-xs font-bold text-[#A09B8C]">
                 <span>Cloud9 / reference team</span>
                 <select
-                  className="w-full rounded-md border border-slate-700 bg-[#050d19] px-3 py-2.5 text-sm text-white outline-none focus:border-[#c8aa6e] focus:ring-2 focus:ring-[#c8aa6e]/30 disabled:opacity-50"
+                  className={FIELD_CLASS}
                   disabled={teamsLoading || teams.length === 0}
                   onChange={(event) => {
                     const nextId = event.target.value;
@@ -559,10 +416,10 @@ export default function ScoutReport({
                   {teams.map((team) => <option key={team.team_id} value={team.team_id}>{displayTeamName(team)}</option>)}
                 </select>
               </label>
-              <label className="space-y-1.5 text-xs font-medium text-slate-300">
+              <label className="space-y-1.5 text-xs font-bold text-[#A09B8C]">
                 <span>Opponent</span>
                 <select
-                  className="w-full rounded-md border border-slate-700 bg-[#050d19] px-3 py-2.5 text-sm text-white outline-none focus:border-[#c8aa6e] focus:ring-2 focus:ring-[#c8aa6e]/30 disabled:opacity-50"
+                  className={FIELD_CLASS}
                   disabled={teamsLoading || opponentChoices.length === 0}
                   onChange={(event) => setOpponentTeamId(event.target.value)}
                   value={opponentTeamId}
@@ -570,10 +427,10 @@ export default function ScoutReport({
                   {opponentChoices.map((team) => <option key={team.team_id} value={team.team_id}>{displayTeamName(team)}</option>)}
                 </select>
               </label>
-              <label className="space-y-1.5 text-xs font-medium text-slate-300">
+              <label className="space-y-1.5 text-xs font-bold text-[#A09B8C]">
                 <span>Side</span>
                 <select
-                  className="w-full rounded-md border border-slate-700 bg-[#050d19] px-3 py-2.5 text-sm text-white outline-none focus:border-[#c8aa6e] focus:ring-2 focus:ring-[#c8aa6e]/30"
+                  className={FIELD_CLASS}
                   onChange={(event) => setSide(event.target.value as ScoutingSide | "")}
                   value={side}
                 >
@@ -582,11 +439,11 @@ export default function ScoutReport({
                   <option value="red">Red side</option>
                 </select>
               </label>
-              <label className="space-y-1.5 text-xs font-medium text-slate-300">
+              <label className="space-y-1.5 text-xs font-bold text-[#A09B8C]">
                 <span>Game number</span>
                 <input
                   aria-describedby="filter-hint"
-                  className="w-full rounded-md border border-slate-700 bg-[#050d19] px-3 py-2.5 text-sm text-white outline-none placeholder:text-slate-600 focus:border-[#c8aa6e] focus:ring-2 focus:ring-[#c8aa6e]/30"
+                  className={FIELD_CLASS}
                   inputMode="numeric"
                   min="1"
                   onChange={(event) => setGameNumber(event.target.value)}
@@ -595,12 +452,12 @@ export default function ScoutReport({
                   value={gameNumber}
                 />
               </label>
-              <label className="space-y-1.5 text-xs font-medium text-slate-300">
+              <label className="space-y-1.5 text-xs font-bold text-[#A09B8C]">
                 <span>Score before game</span>
                 <input
                   aria-describedby="filter-hint"
                   aria-invalid={Boolean(scoreBefore.trim() && !SCORE_PATTERN.test(scoreBefore.trim()))}
-                  className="w-full rounded-md border border-slate-700 bg-[#050d19] px-3 py-2.5 text-sm text-white outline-none placeholder:text-slate-600 focus:border-[#c8aa6e] focus:ring-2 focus:ring-[#c8aa6e]/30"
+                  className={FIELD_CLASS}
                   inputMode="numeric"
                   onChange={(event) => setScoreBefore(event.target.value)}
                   placeholder="Any score · e.g. 1-0"
@@ -609,25 +466,32 @@ export default function ScoutReport({
                 />
               </label>
             </div>
-            <p className="mt-3 text-[11px] leading-5 text-slate-500" id="filter-hint">
-              Filters apply to both reports. Score is each team’s own wins-losses before that game; unknown results are not guessed.
+            <p className="mt-3 text-[11px] leading-5 text-[#A09B8C]" id="filter-hint">
+              Filters apply to both comparison reports and to Fearless and Recent Changes. Score is each team’s own wins-losses before that game; unknown results are not guessed.
             </p>
-            {filterError ? <p className="mt-2 text-xs text-rose-200" role="alert">{filterError}</p> : null}
-            {teamsLoading ? <p className="mt-3 text-xs text-slate-300" role="status">Loading GRID team choices…</p> : null}
-            {teamsError ? <p className="mt-3 text-xs text-rose-200" role="alert">{teamsError}</p> : null}
+            {filterError ? <p className="mt-2 text-xs text-[#F0A0A1]" role="alert">{filterError}</p> : null}
+            {teamsLoading ? <p className="mt-3 text-xs text-[#A09B8C]" role="status">Loading GRID team choices…</p> : null}
+            {teamsError ? <p className="mt-3 text-xs text-[#F0A0A1]" role="alert">{teamsError}</p> : null}
             {!teamsLoading && teamsResponse && teamsResponse.status !== "available" ? (
-              <p className="mt-3 text-xs leading-5 text-amber-100" role="status">{directoryMessage(teamsResponse)}</p>
+              <p className="mt-3 text-xs leading-5 text-[#C89B3C]" role="status">{directoryMessage(teamsResponse)}</p>
             ) : null}
             {!teamsLoading && !teamsError && teams.length === 0 ? (
-              <p className="mt-3 text-xs text-slate-400">No historical team choices are available. Confirm that GRID data is configured on the backend.</p>
+              <p className="mt-3 text-xs text-[#A09B8C]">No historical team choices are available. Confirm that GRID data is configured on the backend.</p>
             ) : null}
-          </section>
+          </ReportSettings>
 
-          <section aria-label="Scouting reports and official game summaries" className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
-            <div aria-label="Side-by-side historical reports" className="grid items-start gap-5 lg:grid-cols-2">
-              <ScoutingPanel error={reportsError} loading={reportsLoading} report={reports.primary} team={primaryTeam} />
-              <ScoutingPanel error={reportsError} loading={reportsLoading} report={reports.opponent} team={opponentTeam} />
-            </div>
+          <div className="relative">
+            <section aria-label="Side-by-side historical reports" className="grid gap-6 lg:grid-cols-2">
+              <TeamComparisonCard error={reportsError} loading={reportsLoading} report={reports.primary} teamName={primaryName} variant="team" />
+              <TeamComparisonCard error={reportsError} loading={reportsLoading} report={reports.opponent} teamName={opponentName} variant="opponent" />
+            </section>
+            <CoverageNotes
+              reports={[
+                { label: primaryName, report: reports.primary },
+                { label: opponentName, report: reports.opponent },
+              ]}
+            />
+
             <GameSummaryPanel
               championCatalog={championCatalog}
               completedGames={plannerDraft?.main.completed_games ?? []}
@@ -636,16 +500,38 @@ export default function ScoutReport({
                 team_b: series?.team_b_grid_id ?? (opponentTeamId || null),
               }}
               loading={seriesContextLoading}
+              onClose={closeSummaries}
               onRefresh={refreshPlannerDraft}
+              open={summariesOpen}
+              panelId={SUMMARIES_PANEL_ID}
+              panelRef={summariesPanelRef}
               seriesId={series?.id ?? null}
               teamNames={{
                 team_a: series?.blue_team ?? (primaryTeam?.name || primaryTeamId || "Team A"),
                 team_b: series?.red_team ?? (opponentTeam?.name || opponentTeamId || "Team B"),
               }}
             />
-          </section>
 
-          <p className="pb-4 text-center text-[10px] leading-5 text-slate-600">
+            <div className="mt-9 space-y-9">
+              <SituationBreakdown
+                error={situationsEntry?.error ?? null}
+                kind={situationKind}
+                loading={situationsReady && !situationsEntry}
+                onKindChange={setSituationKind}
+                situations={situationsEntry?.data ?? null}
+                teamName={focusName}
+              />
+              <FearlessFallbacks fallback={focusReport?.fearless_fallback ?? null} loading={reportsLoading} teamName={focusName} />
+              <RecentChangesSection
+                error={reportsError}
+                loading={reportsLoading}
+                recentChanges={focusReport?.recent_changes ?? null}
+                teamName={focusName}
+              />
+            </div>
+          </div>
+
+          <p className="pt-8 text-center text-[10px] leading-5 text-[#5B5A56]">
             Confidence labels describe sample sizes only. Historical observations do not imply Fearless Draft rules or recommend future picks.
           </p>
         </div>
