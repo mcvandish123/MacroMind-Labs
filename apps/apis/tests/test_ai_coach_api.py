@@ -13,6 +13,7 @@ from api.routers import ai_coach as ai_coach_router
 from api.routers.scouting import get_scouting_stats_service
 from api.schemas.ai_coach import GameNumberUsage, OpponentTendencies
 from api.schemas.scouting import (
+    ChampionObservation,
     FearlessFallbackAnalysis,
     RecentChanges,
     ScoutingConfidence,
@@ -26,22 +27,23 @@ from api.schemas.scouting import (
 class _StubScouting:
     """Stands in for ScoutingStatsService and records its calls."""
 
-    def __init__(self, report: ScoutingReport):
+    def __init__(self, report: ScoutingReport, *, by_game=None):
         self.report = report
+        self.by_game = by_game or {}
         self.calls: list[tuple[str, dict]] = []
 
     def get_report(self, team_id, **filters):
         self.calls.append((team_id, filters))
-        return self.report
+        return self.by_game.get(filters.get("game_number"), self.report)
 
 
-def _report(*, tier="insufficient_data", games=2) -> ScoutingReport:
+def _report(*, tier="insufficient_data", games=2, picks=None) -> ScoutingReport:
     return ScoutingReport(
         status="available",
         team_id="opponent",
         team_name="Beta",
         filters=ScoutingReportFilters(),
-        picks=[],
+        picks=[] if picks is None else picks,
         bans=[],
         samples=ScoutingSampleCounts(
             team_games_considered=games,
@@ -98,8 +100,24 @@ def _ok_tendencies(team_id="opponent") -> OpponentTendencies:
 
 @pytest.fixture
 def client() -> Iterator[TestClient]:
-    yield TestClient(app)
-    app.dependency_overrides.pop(get_scouting_stats_service, None)
+    app.dependency_overrides.clear()
+    try:
+        yield TestClient(app)
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_tendencies_is_documented_in_openapi(client):
+    operation = app.openapi()["paths"]["/ai-coach/tendencies"]["get"]
+
+    assert "ai-coach" in operation["tags"]
+    team_id = next(
+        parameter
+        for parameter in operation["parameters"]
+        if parameter["name"] == "team_id"
+    )
+    assert team_id["in"] == "query"
+    assert team_id["required"] is True
 
 
 def test_tendencies_returns_the_service_result(client, monkeypatch):
@@ -133,6 +151,49 @@ def test_tendencies_uses_the_shared_scouting_service(client):
     assert response.json()["status"] == "insufficient_data"
     assert response.json()["message"]
     assert stub.calls[0] == ("opponent", {})
+
+
+def test_tendencies_passes_whitespace_padded_team_id_unchanged(client):
+    stub = _StubScouting(_report())
+    app.dependency_overrides[get_scouting_stats_service] = lambda: stub
+    team_id = " 47351 "
+
+    response = client.get("/ai-coach/tendencies", params={"team_id": team_id})
+
+    assert response.status_code == 200
+    assert stub.calls == [
+        (team_id, {}),
+        *[(team_id, {"game_number": number}) for number in range(1, 6)],
+    ]
+
+
+def test_tendencies_response_matches_schema_with_null_usage(client):
+    overall = _report(
+        tier="low",
+        games=1,
+        picks=[
+            ChampionObservation(
+                champion_id="comfort",
+                champion_name="Comfort Champion",
+                count=1,
+                denominator=1,
+                rate=1,
+                sample_size=1,
+                confidence="low",
+            )
+        ],
+    )
+    no_games = _report(tier="insufficient_data", games=0)
+    stub = _StubScouting(overall, by_game={number: no_games for number in range(1, 6)})
+    app.dependency_overrides[get_scouting_stats_service] = lambda: stub
+
+    response = client.get("/ai-coach/tendencies", params={"team_id": "opponent"})
+
+    assert response.status_code == 200
+    result = OpponentTendencies.model_validate(response.json())
+    assert result.model_dump() == response.json()
+    assert result.status == "ok"
+    assert [bar.usage for bar in result.by_game] == [None] * 5
 
 
 @pytest.mark.parametrize("status", ["insufficient_data", "unavailable"])
