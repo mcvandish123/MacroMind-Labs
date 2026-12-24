@@ -22,10 +22,12 @@ import { fileURLToPath } from "node:url";
 const DDRAGON = "https://ddragon.leagueoflegends.com";
 const LOCALE = "en_US";
 const CONCURRENCY = 6;
+const TILE_ID_SPELLING = { Fiddlesticks: "FiddleSticks" };
 
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const squareDir = path.join(webRoot, "public/assets/champions/square");
 const loadingDir = path.join(webRoot, "public/assets/champions/loading");
+const tileDir = path.join(webRoot, "public/assets/champions/tiles");
 const setupDir = path.join(webRoot, "public/assets/setup");
 const manifestPath = path.join(webRoot, "src/features/champion-assets/champion-manifest.json");
 
@@ -81,6 +83,7 @@ const champions = Object.values(data)
 
 await mkdir(squareDir, { recursive: true });
 await mkdir(loadingDir, { recursive: true });
+await mkdir(tileDir, { recursive: true });
 await mkdir(setupDir, { recursive: true });
 
 const failures = [];
@@ -89,7 +92,11 @@ const outcomes = await runPool(champions, async ({ id }) => {
     // Champion square: versioned. Loading screen: unversioned, skin 0 is the base skin.
     const square = await download(`${DDRAGON}/cdn/${version}/img/champion/${id}.png`, path.join(squareDir, `${id}.png`));
     const loading = await download(`${DDRAGON}/cdn/img/champion/loading/${id}_0.jpg`, path.join(loadingDir, `${id}_0.jpg`));
-    return [square, loading];
+    // Tile: the base skin's face, centred and facing the camera. Series Setup map icons use it.
+    // A few tile files keep an older spelling of the id on the CDN.
+    const tileId = TILE_ID_SPELLING[id] ?? id;
+    const tile = await download(`${DDRAGON}/cdn/img/champion/tiles/${tileId}_0.jpg`, path.join(tileDir, `${id}_0.jpg`));
+    return [square, loading, tile];
   } catch (error) {
     failures.push(`${id}: ${error.message}`);
     return [];

@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import type { ScenarioRunResult, SeriesSetup, TeamId } from "@/services/api";
 
 import { styleLabel, TEAM_COLORS, teamName } from "../setup-state";
@@ -9,25 +11,15 @@ type ResultsPanelProps = {
   result: ScenarioRunResult | null;
   /** Tick reached by the playback, or null when not playing. */
   playbackTick: number | null;
-  notes: string;
-  notesDisabled: boolean;
-  notesStatus: "idle" | "saving" | "saved" | "error";
-  onNotesChange: (notes: string) => void;
-  onSaveNotes: () => void;
+  /** Shown above the outcome, e.g. which timeline step was run. */
+  caption?: string | null;
+  /** The notes panel, shown under the results. */
+  children?: ReactNode;
 };
 
 const panelHeading = "font-display text-sm font-bold uppercase tracking-[0.18em] text-amber-100";
 
-export default function ResultsPanel({
-  series,
-  result,
-  playbackTick,
-  notes,
-  notesDisabled,
-  notesStatus,
-  onNotesChange,
-  onSaveNotes,
-}: ResultsPanelProps) {
+export default function ResultsPanel({ series, result, playbackTick, caption, children }: ResultsPanelProps) {
   const visibleEvents = result
     ? result.events.filter((event) => playbackTick === null || event.tick <= playbackTick)
     : [];
@@ -37,6 +29,7 @@ export default function ResultsPanel({
     <aside className="flex h-full flex-col gap-5 rounded-xl border border-amber-200/30 bg-[#0a1528] p-5">
       <section>
         <h2 className={panelHeading}>Scenario results</h2>
+        {caption ? <p className="mt-1 text-[11px] text-teal-200">{caption}</p> : null}
         <div aria-live="polite" className="mt-3 rounded-lg bg-[#1b2a6b] p-4">
           <p className="text-[10px] font-semibold uppercase tracking-[0.3em] text-indigo-200/80">Outcome</p>
           {!result ? (
@@ -93,27 +86,7 @@ export default function ResultsPanel({
         {result && finished ? <p className="mt-2 text-[10px] leading-4 text-slate-500">{result.disclaimer}</p> : null}
       </section>
 
-      <section className="flex flex-1 flex-col">
-        <div className="flex items-center justify-between">
-          <h2 className={panelHeading}>
-            <label htmlFor="coach-notes">Coach notes</label>
-          </h2>
-          <span className="text-[10px] text-slate-500" role="status">
-            {notesStatus === "saving" ? "Saving…" : notesStatus === "saved" ? "Saved" : notesStatus === "error" ? "Not saved" : ""}
-          </span>
-        </div>
-        <textarea
-          className="mt-3 min-h-64 flex-1 resize-none rounded-md bg-[#ece3cf] p-3 text-sm text-slate-900 outline-none placeholder:text-slate-600 focus:ring-2 focus:ring-amber-300 disabled:opacity-60"
-          disabled={notesDisabled}
-          id="coach-notes"
-          maxLength={5000}
-          onBlur={onSaveNotes}
-          onChange={(event) => onNotesChange(event.target.value)}
-          placeholder={notesDisabled ? "Select a scenario to write notes." : "Add observations, timing windows and adjustments for the next run…"}
-          value={notes}
-        />
-        <p className="mt-1 text-right text-[10px] text-slate-500">Notes save when you leave the box.</p>
-      </section>
+      {children}
     </aside>
   );
 }

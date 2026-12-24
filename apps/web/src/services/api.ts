@@ -74,6 +74,12 @@ export type PlayerPool = {
   name: string;
   role: string | null;
   games: number;
+  kda?: number;
+  kill_participation?: number | null;
+  gold_per_minute?: number | null;
+  gold_diff_at_15?: number | null;
+  cs_lead_at_15_rate?: number | null;
+  first_blood_rate?: number | null;
   confidence: ScoutingConfidenceTier;
   champions: { champion_id: string; name: string; games: number; wins: number; last_played: string }[];
 };
@@ -185,7 +191,9 @@ export type ScenarioStyle =
   | "vision_control";
 
 export type MapRole = "top" | "jungle" | "mid" | "bot" | "support";
-export type MapElementKind = "champion" | "ward";
+export type MapElementKind = "champion" | "ward" | "fight" | "drawing" | "note";
+/** Game phase a map scenario is about. */
+export type GameType = "early_game" | "mid_game" | "late_game";
 export type ObjectiveName = "dragon" | "baron";
 
 export type SeriesSetupCreate = SeriesCreate & {
@@ -206,15 +214,26 @@ export type SeriesSetupUpdate = Partial<SeriesSetupCreate>;
 /** Minimap point in percent, origin top-left. Team A (blue) base is bottom-left. */
 export type MapPoint = { x: number; y: number };
 
+/**
+ * Something on the scenario map. Champions and wards belong to a team. A fight marker has
+ * no team. A drawing is a freehand line or arrow: `position` is its first point, `path` the
+ * rest, and `team` (optional) only sets its colour.
+ */
 export type MapElement = {
   id: string;
   kind: MapElementKind;
-  team: TeamId;
+  team: TeamId | null;
   role: MapRole | null;
+  /** Text on the element; a note pin ("note") holds up to 200 characters. */
   label?: string | null;
+  /** Data Dragon champion id shown on a champion icon, e.g. "MonkeyKing". */
+  champion?: string | null;
   position: MapPoint;
   path: MapPoint[];
 };
+
+/** A snapshot of the map at a game time (seconds) in a scenario's timeline. */
+export type ScenarioStep = { id: string; time: number; label: string; elements: MapElement[] };
 
 export type RunEvent = {
   tick: number;
@@ -258,6 +277,8 @@ export type MapScenario = {
   elements: MapElement[];
   team_a_style: ScenarioStyle | null;
   team_b_style: ScenarioStyle | null;
+  game_type: GameType;
+  steps?: ScenarioStep[];
   notes: string;
   saved_at: string | null;
   last_result: ScenarioRunResult | null;
@@ -270,6 +291,25 @@ export type ScenarioSaveBody = {
   elements: MapElement[];
   team_a_style?: ScenarioStyle | null;
   team_b_style?: ScenarioStyle | null;
+  game_type?: GameType | null;
+  steps?: ScenarioStep[];
+};
+
+export type ScenarioCreateBody = Partial<Omit<ScenarioSaveBody, "game_type">> & { game_type?: GameType };
+
+/** One saved version of a scenario's coach notes. */
+export type NoteVersion = { id: number; scenario_id: number; notes: string; label?: string | null; saved_at: string };
+
+/** Notes for the whole series (game_number 0) or one game of it. */
+export type SeriesNotes = { series_id: number; game_number: number; notes: string; updated_at: string | null };
+
+export type SeriesNoteVersion = {
+  id: number;
+  series_id: number;
+  game_number: number;
+  notes: string;
+  label: string | null;
+  saved_at: string;
 };
 
 export type MapLayout = {
@@ -326,7 +366,7 @@ export const api = {
     request<SeriesSetup>(`/series/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   getMapLayout: () => request<MapLayout>("/series/map-layout"),
   listScenarios: (seriesId: number) => request<MapScenario[]>(`/series/${seriesId}/scenarios`),
-  createScenario: (seriesId: number, body: { name?: string } = {}) =>
+  createScenario: (seriesId: number, body: ScenarioCreateBody = {}) =>
     request<MapScenario>(`/series/${seriesId}/scenarios`, { method: "POST", body: JSON.stringify(body) }),
   saveScenario: (seriesId: number, scenarioId: number, body: ScenarioSaveBody) =>
     request<MapScenario>(`/series/${seriesId}/scenarios/${scenarioId}`, {
@@ -339,6 +379,26 @@ export const api = {
     request<MapScenario>(`/series/${seriesId}/scenarios/${scenarioId}/notes`, {
       method: "PUT",
       body: JSON.stringify({ notes }),
+    }),
+  listNoteVersions: (seriesId: number, scenarioId: number) =>
+    request<NoteVersion[]>(`/series/${seriesId}/scenarios/${scenarioId}/notes/history`),
+  labelNoteVersion: (seriesId: number, scenarioId: number, versionId: number, label: string | null) =>
+    request<NoteVersion>(`/series/${seriesId}/scenarios/${scenarioId}/notes/history/${versionId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ label }),
+    }),
+  listSeriesNotes: (seriesId: number) => request<SeriesNotes[]>(`/series/${seriesId}/notes`),
+  updateSeriesNotes: (seriesId: number, gameNumber: number, notes: string) =>
+    request<SeriesNotes>(`/series/${seriesId}/notes/${gameNumber}`, {
+      method: "PUT",
+      body: JSON.stringify({ notes }),
+    }),
+  listSeriesNoteVersions: (seriesId: number, gameNumber: number) =>
+    request<SeriesNoteVersion[]>(`/series/${seriesId}/notes/${gameNumber}/history`),
+  labelSeriesNoteVersion: (seriesId: number, gameNumber: number, versionId: number, label: string | null) =>
+    request<SeriesNoteVersion>(`/series/${seriesId}/notes/${gameNumber}/history/${versionId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ label }),
     }),
   runScenario: (seriesId: number, scenarioId: number, unsavedElements?: MapElement[]) =>
     request<ScenarioRunResult>(`/series/${seriesId}/scenarios/${scenarioId}/run`, {
