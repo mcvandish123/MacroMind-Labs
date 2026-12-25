@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -94,3 +95,37 @@ class OpponentTendencies(BaseModel):
     confidence: ScoutingConfidenceTier
     insight: str | None = None
     message: str | None = None
+
+
+# --- Match picker --------------------------------------------------------------
+
+
+class PracticeTeam(BaseModel):
+    """A team as shown in the match picker."""
+
+    team_id: str = Field(min_length=1)
+    name: str
+
+
+class PracticeSeries(BaseModel):
+    """One series in the "Match to practice" dropdown."""
+
+    series_id: str = Field(min_length=1)
+    event: str
+    stage: str | None = None
+    scheduled_start: datetime | None = None
+    best_of: int | None = None
+    team_a: PracticeTeam
+    team_b: PracticeTeam
+    games_played: int = Field(ge=1)
+
+
+class PracticeGame(BaseModel):
+    """One game in the "Game" dropdown, for the selected series."""
+
+    game_id: str = Field(min_length=1)
+    game_number: int = Field(ge=1)
+    blue: PracticeTeam | None = None
+    red: PracticeTeam | None = None
+    winner_team_id: str | None = None
+    started_at: datetime | None = None
