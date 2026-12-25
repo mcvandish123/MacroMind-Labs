@@ -62,6 +62,7 @@ class CritiqueResult(BaseModel):
 # --- Opponent tendencies -----------------------------------------------------
 
 TendenciesStatus = Literal["ok", "insufficient_data", "unavailable"]
+ComfortSource = Literal["player_pools", "team_picks"]
 
 
 class ComfortPick(BaseModel):
@@ -70,6 +71,8 @@ class ComfortPick(BaseModel):
     champion_id: str = Field(min_length=1)
     champion_name: str | None = None
     games: int = Field(ge=0)
+    role: str | None = None
+    player_name: str | None = None
 
 
 class GameNumberUsage(BaseModel):
@@ -90,6 +93,7 @@ class OpponentTendencies(BaseModel):
     team_id: str = Field(min_length=1)
     team_name: str | None = None
     comfort_picks: list[ComfortPick] = Field(default_factory=list)
+    comfort_source: ComfortSource = "team_picks"
     by_game: list[GameNumberUsage] = Field(default_factory=list)
     sample_size: int = Field(ge=0)
     confidence: ScoutingConfidenceTier
