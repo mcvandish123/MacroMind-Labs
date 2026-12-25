@@ -110,7 +110,7 @@
 - **Time saved:** ~
 - **PR:** ~
 
-### 2026-12-24 · Arielle · AI Rival Coach: Tendencies endpoint (#28)
+### 2026-12-24 · Arielle · AI Rival Coach: Tendencies endpoint (#29)
 
 - **Tool:** Claude (claude.ai chat, Claude Opus 5.5)
 - **Asked:** Add the `/ai-coach` router with `GET /ai-coach/tendencies`, write the endpoint tests, and check the endpoint against real GRID data.
@@ -120,7 +120,7 @@
 - **Time saved:** ~
 - **PR:** #29
 
-### 2026-12-24 · Arielle · AI Rival Coach: Tendencies endpoint test review (#28)
+### 2026-12-24 · Arielle · AI Rival Coach: Tendencies endpoint test review (#29)
 
 - **Tool:** Junie in PyCharm (JetBrains AI Ultimate)
 - **Asked:** Review the endpoint tests, add tests for the OpenAPI entry, a `team_id` with surrounding spaces and a response with `null` usage bars, and check that every test removes its dependency overrides.
