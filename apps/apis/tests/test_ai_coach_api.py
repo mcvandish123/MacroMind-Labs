@@ -228,11 +228,13 @@ def test_tendencies_is_documented_in_openapi(client):
 
 def test_tendencies_returns_the_service_result(client, monkeypatch):
     stub = _StubScouting(_report())
+    pools = object()
     app.dependency_overrides[get_scouting_stats_service] = lambda: stub
+    app.dependency_overrides[get_player_pools_provider] = lambda: pools
     calls = []
 
-    def fake_tendencies(team_id, scouting_service):
-        calls.append((team_id, scouting_service))
+    def fake_tendencies(team_id, scouting_service, pools_provider):
+        calls.append((team_id, scouting_service, pools_provider))
         return _ok_tendencies(team_id)
 
     monkeypatch.setattr(ai_coach_router, "get_opponent_tendencies", fake_tendencies)
@@ -244,7 +246,7 @@ def test_tendencies_returns_the_service_result(client, monkeypatch):
     assert body["status"] == "ok"
     assert [bar["game_number"] for bar in body["by_game"]] == [1, 2, 3, 4, 5]
     assert body["by_game"][0]["usage"] == 0.5
-    assert calls == [("opponent", stub)]
+    assert calls == [("opponent", stub, pools)]
 
 
 def test_tendencies_uses_the_shared_scouting_service(client):

@@ -37,10 +37,10 @@ TeamIdQuery = Annotated[str, Query(min_length=1, max_length=128, pattern=r".*\S.
 
 @router.get("/tendencies", response_model=OpponentTendencies)
 def get_tendencies(
-    team_id: TeamIdQuery, service: ScoutingService
+    team_id: TeamIdQuery, service: ScoutingService, pools: PoolsProvider
 ) -> OpponentTendencies:
     """Comfort-pick usage by game number for one team for the Opponent Tendencies Chart"""
-    return get_opponent_tendencies(team_id, service)
+    return get_opponent_tendencies(team_id, service, pools)
 
 
 @router.post("/critique", response_model=CritiqueResult)
