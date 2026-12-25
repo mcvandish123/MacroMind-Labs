@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from api.main import app
 from api.routers import ai_coach as ai_coach_router
+from api.routers.ai_coach import get_matches_provider
 from api.routers.scouting import get_scouting_stats_service
 from api.routers.teams import get_player_pools_provider
 from api.schemas.ai_coach import (
@@ -18,6 +19,9 @@ from api.schemas.ai_coach import (
     CritiqueResult,
     GameNumberUsage,
     OpponentTendencies,
+    PracticeGame,
+    PracticeSeries,
+    PracticeTeam,
 )
 from api.schemas.scouting import (
     ChampionObservation,
@@ -31,6 +35,7 @@ from api.schemas.scouting import (
 )
 from api.services import ai_coach_critique as ai_coach_critique_service
 from api.services import llm as llm_service
+from api.services.grid_database import GridDatabaseError
 
 
 class _StubScouting:
@@ -141,6 +146,57 @@ class _StubPools:
     def get_pools(self, team_id):
         self.calls.append(team_id)
         return self.pools
+
+
+class _StubMatches:
+    """Stands in for AiCoachMatchesProvider and records its calls."""
+
+    def __init__(self, *, series=None, games=None, error_on=None):
+        self.series = [] if series is None else series
+        self.games = [] if games is None else games
+        self.error_on = error_on
+        self.series_calls: list[str | None] = []
+        self.game_calls: list[str] = []
+
+    def list_series(self, team_id=None):
+        self.series_calls.append(team_id)
+        if self.error_on == "series":
+            raise GridDatabaseError("Synthetic database failure")
+        return self.series
+
+    def list_games(self, series_id):
+        self.game_calls.append(series_id)
+        if self.error_on == "games":
+            raise GridDatabaseError("Synthetic database failure")
+        return self.games
+
+
+def _practice_series(series_id="s1"):
+    return PracticeSeries(
+        series_id=series_id,
+        event="Synthetic Cup",
+        stage=None,
+        scheduled_start=None,
+        best_of=3,
+        games_played=2,
+        team_a=PracticeTeam(team_id="t1", name="Alpha"),
+        team_b=PracticeTeam(team_id="t2", name="Beta"),
+    )
+
+
+def _practice_game(game_id, game_number):
+    return PracticeGame(
+        game_id=game_id,
+        game_number=game_number,
+        blue=PracticeTeam(team_id="t1", name="Alpha"),
+        red=PracticeTeam(team_id="t2", name="Beta"),
+        winner_team_id="t1",
+        started_at=None,
+    )
+
+
+def _override_matches_provider(provider):
+    app.dependency_overrides[get_matches_provider] = lambda: provider
 
 
 def _override_critique_dependencies(scouting, pools):
@@ -400,3 +456,102 @@ def test_tendencies_rejects_invalid_team_id(client, params):
     response = client.get("/ai-coach/tendencies", params=params)
 
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("team_id", "query"),
+    [(None, {}), ("47351", {"team_id": "47351"})],
+    ids=["without-team-filter", "with-team-filter"],
+)
+def test_series_returns_stubbed_series_and_forwards_team_id(client, team_id, query):
+    series = [_practice_series()]
+    stub = _StubMatches(series=series)
+    _override_matches_provider(stub)
+
+    response = client.get("/ai-coach/series", params=query)
+
+    assert response.status_code == 200
+    assert response.json() == [item.model_dump(mode="json") for item in series]
+    assert stub.series_calls == [team_id]
+
+
+def test_series_returns_empty_list(client):
+    stub = _StubMatches()
+    _override_matches_provider(stub)
+
+    response = client.get("/ai-coach/series")
+
+    assert response.status_code == 200
+    assert response.json() == []
+    assert stub.series_calls == [None]
+
+
+@pytest.mark.parametrize("team_id", ["   ", "x" * 129], ids=["blank", "too-long"])
+def test_series_rejects_invalid_team_id(client, team_id):
+    stub = _StubMatches()
+    _override_matches_provider(stub)
+
+    response = client.get("/ai-coach/series", params={"team_id": team_id})
+
+    assert response.status_code == 422
+    assert stub.series_calls == []
+
+
+def test_series_games_returns_games_in_order_and_forwards_series_id(client):
+    games = [_practice_game("g1", 1), _practice_game("g2", 2)]
+    stub = _StubMatches(games=games)
+    _override_matches_provider(stub)
+
+    response = client.get("/ai-coach/series/s1/games")
+
+    assert response.status_code == 200
+    assert response.json() == [item.model_dump(mode="json") for item in games]
+    assert stub.game_calls == ["s1"]
+
+
+def test_series_games_returns_404_when_no_games_exist(client):
+    stub = _StubMatches()
+    _override_matches_provider(stub)
+
+    response = client.get("/ai-coach/series/s1/games")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "No valid games found for this series"
+    assert stub.game_calls == ["s1"]
+
+
+@pytest.mark.parametrize(
+    ("path", "error_on", "expected_call"),
+    [
+        ("/ai-coach/series", "series", "series"),
+        ("/ai-coach/series/s1/games", "games", "games"),
+    ],
+    ids=["series", "games"],
+)
+def test_match_routes_return_503_for_grid_database_errors(
+    client, path, error_on, expected_call
+):
+    stub = _StubMatches(error_on=error_on)
+    _override_matches_provider(stub)
+
+    response = client.get(path)
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Synthetic database failure"
+    if expected_call == "series":
+        assert stub.series_calls == [None]
+        assert stub.game_calls == []
+    else:
+        assert stub.series_calls == []
+        assert stub.game_calls == ["s1"]
+
+
+def test_match_routes_are_documented_in_openapi(client):
+    _override_matches_provider(_StubMatches())
+    paths = app.openapi()["paths"]
+
+    series = paths["/ai-coach/series"]["get"]
+    games = paths["/ai-coach/series/{series_id}/games"]["get"]
+
+    assert "ai-coach" in series["tags"]
+    assert "ai-coach" in games["tags"]

@@ -78,7 +78,6 @@ def get_series_games(series_id: str, provider: MatchesProvider) -> list[Practice
     return games
 
 
-# NEW
 def _database_unavailable(error: GridDatabaseError) -> HTTPException:
     logger.warning(
         "AI Coach match data unavailable: %s", error, exc_info=error.__cause__
