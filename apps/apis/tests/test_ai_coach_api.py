@@ -11,7 +11,14 @@ from fastapi.testclient import TestClient
 from api.main import app
 from api.routers import ai_coach as ai_coach_router
 from api.routers.scouting import get_scouting_stats_service
-from api.schemas.ai_coach import GameNumberUsage, OpponentTendencies
+from api.routers.teams import get_player_pools_provider
+from api.schemas.ai_coach import (
+    CritiqueItem,
+    CritiqueRequest,
+    CritiqueResult,
+    GameNumberUsage,
+    OpponentTendencies,
+)
 from api.schemas.scouting import (
     ChampionObservation,
     FearlessFallbackAnalysis,
@@ -22,6 +29,8 @@ from api.schemas.scouting import (
     ScoutingReportFilters,
     ScoutingSampleCounts,
 )
+from api.services import ai_coach_critique as ai_coach_critique_service
+from api.services import llm as llm_service
 
 
 class _StubScouting:
@@ -96,6 +105,47 @@ def _ok_tendencies(team_id="opponent") -> OpponentTendencies:
         confidence="medium",
         insight="Comfort-pick usage is highest in Game 1 (50%) and lowest in Game 2 (50%).",
     )
+
+
+def _critique_body():
+    return {
+        "game_id": "game-1",
+        "game_number": 3,
+        "coach_team_id": "coach",
+        "opponent_team_id": "opponent",
+        "coach_picks": [
+            {"champion_id": f"coach-{index}", "role": role}
+            for index, role in enumerate(
+                ("Top", "Jungle", "Mid", "Bot", "Support"), start=1
+            )
+        ],
+        "coach_bans": ["coach-ban"],
+        "opponent_picks": [
+            {"champion_id": f"opponent-{index}", "role": role}
+            for index, role in enumerate(
+                ("Top", "Jungle", "Mid", "Bot", "Support"), start=1
+            )
+        ],
+        "opponent_bans": ["opponent-ban"],
+        "fearless_locked": [],
+    }
+
+
+class _StubPools:
+    """Stands in for PlayerPoolsProvider and records its calls."""
+
+    def __init__(self, pools=None):
+        self.pools = pools
+        self.calls: list[str] = []
+
+    def get_pools(self, team_id):
+        self.calls.append(team_id)
+        return self.pools
+
+
+def _override_critique_dependencies(scouting, pools):
+    app.dependency_overrides[get_scouting_stats_service] = lambda: scouting
+    app.dependency_overrides[get_player_pools_provider] = lambda: pools
 
 
 @pytest.fixture
@@ -217,6 +267,124 @@ def test_tendencies_passes_non_ok_statuses_through_as_200(client, monkeypatch, s
     assert response.status_code == 200
     assert response.json()["status"] == status
     assert response.json()["message"] == "Shown to the coach."
+
+
+def test_critique_passes_result_through_with_parsed_request_and_dependencies(
+    client, monkeypatch
+):
+    scouting = _StubScouting(_report())
+    pools = _StubPools()
+    _override_critique_dependencies(scouting, pools)
+    body = _critique_body()
+    request = CritiqueRequest.model_validate(body)
+    result = CritiqueResult(
+        status="ok",
+        strengths=[
+            CritiqueItem(
+                point="Strong opening draft.",
+                evidence=["A mid pick matches the recorded pool."],
+                confidence="low",
+            )
+        ],
+        problems=[
+            CritiqueItem(
+                point="The opponent has a repeated pick.",
+                evidence=["The opponent picked it in four games."],
+                confidence="medium",
+            )
+        ],
+        takeaway="Keep the draft focused.",
+    )
+    calls = []
+
+    def fake_critique_draft(*args):
+        calls.append(args)
+        return result
+
+    monkeypatch.setattr(ai_coach_router, "critique_draft", fake_critique_draft)
+
+    response = client.post("/ai-coach/critique", json=body)
+
+    assert response.status_code == 200
+    assert response.json() == result.model_dump(mode="json")
+    assert calls == [(request, pools, scouting)]
+
+
+@pytest.mark.parametrize("status", ["insufficient_data", "unavailable"])
+def test_critique_passes_non_ok_statuses_through_as_200(client, monkeypatch, status):
+    scouting = _StubScouting(_report())
+    pools = _StubPools()
+    _override_critique_dependencies(scouting, pools)
+    result = CritiqueResult(status=status, message="Shown to the coach.")
+    monkeypatch.setattr(ai_coach_router, "critique_draft", lambda *args: result)
+
+    response = client.post("/ai-coach/critique", json=_critique_body())
+
+    assert response.status_code == 200
+    assert response.json()["status"] == status
+    assert response.json()["message"] == "Shown to the coach."
+
+
+def test_critique_real_wiring_short_circuits_without_sufficient_scouting_data(
+    client, monkeypatch
+):
+    scouting = _StubScouting(_report(tier="insufficient_data"))
+    pools = _StubPools()
+    _override_critique_dependencies(scouting, pools)
+
+    def fail_if_chat_called(*args, **kwargs):
+        raise AssertionError("chat must not be called for insufficient data")
+
+    monkeypatch.setattr(llm_service, "chat", fail_if_chat_called)
+    monkeypatch.setattr(ai_coach_critique_service, "chat", fail_if_chat_called)
+    monkeypatch.setattr(
+        ai_coach_critique_service.critique_draft,
+        "__defaults__",
+        (fail_if_chat_called,),
+    )
+
+    response = client.post("/ai-coach/critique", json=_critique_body())
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "insufficient_data"
+    assert pools.calls == ["coach"]
+    assert scouting.calls == [("opponent", {"game_number": 3})]
+
+
+@pytest.mark.parametrize(
+    "invalid_draft",
+    ["missing_body", "four_coach_picks", "invalid_role", "game_number_six"],
+)
+def test_critique_rejects_invalid_drafts_with_422(client, invalid_draft):
+    scouting = _StubScouting(_report())
+    pools = _StubPools()
+    _override_critique_dependencies(scouting, pools)
+    body = _critique_body()
+    request_kwargs = {"json": body}
+    if invalid_draft == "missing_body":
+        request_kwargs = {}
+    elif invalid_draft == "four_coach_picks":
+        body["coach_picks"] = body["coach_picks"][:-1]
+    elif invalid_draft == "invalid_role":
+        body["coach_picks"][0]["role"] = "ADC"
+    else:
+        body["game_number"] = 6
+
+    response = client.post("/ai-coach/critique", **request_kwargs)
+
+    assert response.status_code == 422
+
+
+def test_critique_is_documented_in_openapi(client):
+    scouting = _StubScouting(_report())
+    pools = _StubPools()
+    _override_critique_dependencies(scouting, pools)
+
+    operation = app.openapi()["paths"]["/ai-coach/critique"]["post"]
+
+    assert "ai-coach" in operation["tags"]
+    assert operation["requestBody"]["required"] is True
+    assert "application/json" in operation["requestBody"]["content"]
 
 
 @pytest.mark.parametrize(
