@@ -3,6 +3,11 @@
 Synthetic teams and champions only: no GRID data, database, or scouting files.
 """
 
+from datetime import date
+
+import pytest
+
+from api.schemas.pools import ChampionRecord, PlayerPool, TeamPools
 from api.schemas.scouting import (
     ChampionObservation,
     FearlessFallbackAnalysis,
@@ -19,6 +24,7 @@ from api.services.ai_coach_tendencies import (
     build_tendencies,
     get_opponent_tendencies,
 )
+from api.services.grid_database import GridDatabaseError
 
 
 def _observation(
@@ -93,8 +99,51 @@ def _comfort_game_picks(count):
     return [_observation(f"comfort-{index}", count) for index in range(1, 6)]
 
 
+def _pool_champion(champion_id, name, games):
+    return ChampionRecord(
+        champion_id=champion_id,
+        name=name,
+        games=games,
+        wins=0,
+        last_played=date(2025, 1, 1),
+    )
+
+
+def _player_pool(player_id, name, role, champions):
+    return PlayerPool(
+        player_id=player_id,
+        name=name,
+        role=role,
+        games=10,
+        kda=2.0,
+        kill_participation=None,
+        gold_per_minute=None,
+        gold_diff_at_15=None,
+        cs_lead_at_15_rate=None,
+        first_blood_rate=None,
+        confidence="high",
+        champions=champions,
+    )
+
+
+def _team_pools(players):
+    return TeamPools(
+        team_id="opponent",
+        name="Beta",
+        lineup_date=date(2025, 1, 1),
+        players=players,
+    )
+
+
 def test_unavailable_overall_report_has_message_and_no_bars():
-    result = build_tendencies(_report(status="unavailable"), {})
+    pools = _team_pools(
+        [
+            _player_pool(
+                "p1", "Player One", "TOP", [_pool_champion("pool", "Pool Champ", 3)]
+            )
+        ]
+    )
+    result = build_tendencies(_report(status="unavailable"), {}, pools)
 
     assert result.status == "unavailable"
     assert result.message == UNAVAILABLE_MESSAGE
@@ -102,7 +151,14 @@ def test_unavailable_overall_report_has_message_and_no_bars():
 
 
 def test_insufficient_overall_report_has_message():
-    result = build_tendencies(_report(tier="insufficient_data"), {})
+    pools = _team_pools(
+        [
+            _player_pool(
+                "p1", "Player One", "TOP", [_pool_champion("pool", "Pool Champ", 3)]
+            )
+        ]
+    )
+    result = build_tendencies(_report(tier="insufficient_data"), {}, pools)
 
     assert result.status == "insufficient_data"
     assert result.message == INSUFFICIENT_DATA_MESSAGE
@@ -133,6 +189,191 @@ def test_comfort_picks_are_top_five_sorted_by_count_then_name():
         ("d", 6),
     ]
     assert len(result.comfort_picks) == 5
+
+
+def test_player_pools_contribute_each_of_five_players_top_two_with_metadata():
+    players = [
+        _player_pool(
+            f"p{index}",
+            f"Player {index}",
+            role,
+            [
+                _pool_champion(f"{index}-best", f"Best {index}", 10),
+                _pool_champion(f"{index}-second", f"Second {index}", 7),
+                _pool_champion(f"{index}-third", f"Third {index}", 2),
+            ],
+        )
+        for index, role in enumerate(
+            ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"), 1
+        )
+    ]
+
+    result = build_tendencies(_report(), {}, _team_pools(players))
+
+    assert result.comfort_source == "player_pools"
+    assert [
+        (pick.champion_id, pick.games, pick.role, pick.player_name)
+        for pick in result.comfort_picks
+    ] == [
+        (f"{index}-{rank}", games, role, f"Player {index}")
+        for index, role in enumerate(
+            ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"), 1
+        )
+        for rank, games in (("best", 10), ("second", 7))
+    ]
+
+
+def test_player_pool_ties_are_broken_by_champion_name_not_input_order():
+    pools = _team_pools(
+        [
+            _player_pool(
+                "p1",
+                "Player One",
+                "TOP",
+                [
+                    _pool_champion("z", "Zulu", 5),
+                    _pool_champion("a", "Alpha", 5),
+                ],
+            )
+        ]
+    )
+
+    result = build_tendencies(_report(), {}, pools)
+
+    assert [
+        (pick.champion_id, pick.champion_name) for pick in result.comfort_picks
+    ] == [
+        ("a", "Alpha"),
+        ("z", "Zulu"),
+    ]
+
+
+def test_shared_champion_is_included_once_with_first_players_role():
+    pools = _team_pools(
+        [
+            _player_pool(
+                "p1",
+                "Player One",
+                "TOP",
+                [
+                    _pool_champion("shared", "Shared", 10),
+                    _pool_champion("first-other", "First Other", 8),
+                ],
+            ),
+            _player_pool(
+                "p2",
+                "Player Two",
+                "JUNGLE",
+                [
+                    _pool_champion("shared", "Shared", 12),
+                    _pool_champion("second-other", "Second Other", 6),
+                ],
+            ),
+        ]
+    )
+
+    result = build_tendencies(_report(), {}, pools)
+    shared = [pick for pick in result.comfort_picks if pick.champion_id == "shared"]
+
+    assert len(shared) == 1
+    assert (shared[0].role, shared[0].player_name) == ("TOP", "Player One")
+
+
+def test_player_with_one_champion_contributes_one_and_empty_player_contributes_none():
+    pools = _team_pools(
+        [
+            _player_pool(
+                "p1",
+                "Player One",
+                "TOP",
+                [_pool_champion("only", "Only Champ", 4)],
+            ),
+            _player_pool("p2", "Player Two", "JUNGLE", []),
+        ]
+    )
+
+    result = build_tendencies(_report(), {}, pools)
+
+    assert result.comfort_source == "player_pools"
+    assert [(pick.champion_id, pick.player_name) for pick in result.comfort_picks] == [
+        ("only", "Player One")
+    ]
+
+
+def test_player_pool_comfort_usage_uses_picked_comfort_champions():
+    pools = _team_pools(
+        [
+            _player_pool(
+                "p1",
+                "Player One",
+                "TOP",
+                [
+                    _pool_champion("pool-a", "Pool A", 10),
+                    _pool_champion("pool-b", "Pool B", 8),
+                ],
+            ),
+            _player_pool(
+                "p2",
+                "Player Two",
+                "JUNGLE",
+                [
+                    _pool_champion("pool-c", "Pool C", 10),
+                    _pool_champion("pool-d", "Pool D", 8),
+                ],
+            ),
+            _player_pool(
+                "p3",
+                "Player Three",
+                "MIDDLE",
+                [_pool_champion("pool-e", "Pool E", 10)],
+            ),
+        ]
+    )
+    game_report = _report(
+        picks=[
+            *[_observation(f"pool-{letter}", 8) for letter in "abcde"],
+        ],
+        sample_size=10,
+    )
+
+    result = build_tendencies(_report(), {1: game_report}, pools)
+
+    game_one = result.by_game[0]
+    assert game_one.usage == 0.8
+    assert game_one.comfort_picks_used == 40
+    assert game_one.total_picks == 50
+
+
+@pytest.mark.parametrize(
+    "pools",
+    [
+        None,
+        _team_pools([_player_pool("p1", "Player One", "TOP", [])]),
+    ],
+    ids=["no-provider-pools", "pools-without-champions"],
+)
+def test_missing_or_empty_player_pools_fall_back_to_top_five_team_picks(pools):
+    overall = _report(
+        picks=[
+            _observation("top", 10, name="Top"),
+            _observation("second", 9, name="Second"),
+            _observation("third", 8, name="Third"),
+            _observation("fourth", 7, name="Fourth"),
+            _observation("fifth", 6, name="Fifth"),
+            _observation("sixth", 5, name="Sixth"),
+        ]
+    )
+
+    result = build_tendencies(overall, {}, pools)
+
+    assert result.comfort_source == "team_picks"
+    assert [pick.champion_id for pick in result.comfort_picks] == [
+        "top",
+        "second",
+        "third",
+        "fourth",
+        "fifth",
+    ]
 
 
 def test_game_usage_counts_comfort_picks_and_copies_sample_metadata():
@@ -249,6 +490,19 @@ class _StubScouting:
         return next(self.reports)
 
 
+class _StubPoolsProvider:
+    def __init__(self, pools=None, error=None):
+        self.pools = pools
+        self.error = error
+        self.calls = []
+
+    def get_pools(self, team_id):
+        self.calls.append(team_id)
+        if self.error is not None:
+            raise self.error
+        return self.pools
+
+
 def test_get_opponent_tendencies_loads_overall_then_each_game_number():
     overall = _report(team_id="reported-team", team_name="Reported Name")
     scouting = _StubScouting([overall, *[_report() for _ in range(5)]])
@@ -261,3 +515,64 @@ def test_get_opponent_tendencies_loads_overall_then_each_game_number():
     ]
     assert result.team_id == "reported-team"
     assert result.team_name == "Reported Name"
+
+
+def test_get_opponent_tendencies_trims_team_id_and_uses_player_pools():
+    overall = _report(picks=[_observation("team-pick", 10)])
+    scouting = _StubScouting([overall, *[_report() for _ in range(5)]])
+    pools = _team_pools(
+        [
+            _player_pool(
+                "p1",
+                "Player One",
+                "TOP",
+                [_pool_champion("pool-pick", "Pool Pick", 4)],
+            )
+        ]
+    )
+    provider = _StubPoolsProvider(pools=pools)
+
+    result = get_opponent_tendencies(" 47351 ", scouting, provider)
+
+    assert provider.calls == ["47351"]
+    assert result.comfort_source == "player_pools"
+    assert [(pick.champion_id, pick.player_name) for pick in result.comfort_picks] == [
+        ("pool-pick", "Player One")
+    ]
+
+
+@pytest.mark.parametrize(
+    "provider_mode",
+    ["no-provider", "no-pools", "database-error"],
+)
+def test_get_opponent_tendencies_falls_back_to_team_picks(provider_mode):
+    overall = _report(
+        picks=[
+            _observation("top", 10, name="Top"),
+            _observation("second", 9, name="Second"),
+            _observation("third", 8, name="Third"),
+            _observation("fourth", 7, name="Fourth"),
+            _observation("fifth", 6, name="Fifth"),
+            _observation("sixth", 5, name="Sixth"),
+        ]
+    )
+    scouting = _StubScouting([overall, *[_report() for _ in range(5)]])
+    if provider_mode == "no-provider":
+        provider = None
+    elif provider_mode == "no-pools":
+        provider = _StubPoolsProvider()
+    else:
+        provider = _StubPoolsProvider(error=GridDatabaseError("Synthetic failure"))
+
+    result = get_opponent_tendencies(" 47351 ", scouting, provider)
+
+    assert result.comfort_source == "team_picks"
+    assert [pick.champion_id for pick in result.comfort_picks] == [
+        "top",
+        "second",
+        "third",
+        "fourth",
+        "fifth",
+    ]
+    if provider is not None:
+        assert provider.calls == ["47351"]
