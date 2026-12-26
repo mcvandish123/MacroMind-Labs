@@ -1,11 +1,12 @@
 "use client";
 
-import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type Ref } from "react";
 
-import ConfidenceBadge from "./ConfidenceBadge";
 import { api } from "@/services/api";
 import type { ChampionCatalogItem, CompletedGame, ScoutingMatchup, SeriesScore, TeamId } from "@/services/api";
+import TierBadge from "./components/TierBadge";
+import { BookIcon, CloseIcon } from "./components/ScoutIcons";
+import { gamesNewestFirst, seriesScore } from "./report-view-model";
 import { readSummaryNotes, writeSummaryNote } from "./summary-store";
 
 type GameConfidence = { gameNumber: number; matchup?: ScoutingMatchup; error?: string };
@@ -43,12 +44,12 @@ function CoachNotes({ seriesId, gameNumber, teamNames }: {
 
   return (
     <>
-      {error ? <p className="text-[10px] text-rose-200" role="alert">{error}</p> : null}
-      <label className="block space-y-1.5 text-[11px] font-medium text-slate-300" htmlFor={noteId}>
+      {error ? <p className="text-[10px] text-[#F0A0A1]" role="alert">{error}</p> : null}
+      <label className="block space-y-1.5 text-[11px] font-bold text-[#F0E6D2]" htmlFor={noteId}>
         Coach notes · {teamNames.team_a} vs {teamNames.team_b}
         <textarea
           aria-label={`Coach notes for ${teamNames.team_a} versus ${teamNames.team_b}, game ${gameNumber}`}
-          className="min-h-24 w-full resize-y rounded border border-slate-700 bg-[#050d19] px-2.5 py-2 text-xs text-slate-100 outline-none focus:border-[#c8aa6e] focus:ring-2 focus:ring-[#c8aa6e]/30"
+          className="min-h-20 w-full resize-y rounded border-[0.8px] border-[#785A28] bg-[#091428] px-2.5 py-2 text-xs font-normal text-[#F0E6D2] outline-none placeholder:text-[#5B5A56] focus:border-[#C8AA6E] focus:ring-2 focus:ring-[#C8AA6E]/30"
           id={noteId}
           maxLength={5000}
           onChange={(event) => changeNotes(event.target.value)}
@@ -73,14 +74,30 @@ function DraftActions({
 }) {
   const actions = game.actions.filter((action) => action.team_id === teamId && action.kind === kind);
   return (
-    <p className="text-[10px] leading-4 text-slate-400">
-      <span className="font-semibold text-slate-300">{kind === "pick" ? "Picks" : "Bans"}: </span>
+    <p className="text-[10px] leading-4 text-[#A09B8C]">
+      <span className="font-bold text-[#F0E6D2]">{kind === "pick" ? "Picks" : "Bans"}: </span>
       {actions.length ? actions.map((action) => championNames.get(action.champion_id) ?? action.champion_id).join(", ") : "—"}
     </p>
   );
 }
 
+function PanelMessage({ children }: { children: string }) {
+  return (
+    <p className="rounded-lg border border-[#785A28] bg-[#010A13] p-3 text-[11px] leading-[18px] text-[#A09B8C]" role="status">
+      {children}
+    </p>
+  );
+}
+
+/**
+ * Figma Game Summaries overlay: completed official Planner games, newest first, with the running series score,
+ * matchup sample confidence and browser-local coach notes. It stays mounted while hidden to keep its state.
+ */
 export default function GameSummaryPanel({
+  open,
+  onClose,
+  panelId,
+  panelRef,
   seriesId,
   teamNames,
   gridTeamIds,
@@ -89,6 +106,10 @@ export default function GameSummaryPanel({
   loading,
   onRefresh,
 }: {
+  open: boolean;
+  onClose: () => void;
+  panelId: string;
+  panelRef?: Ref<HTMLElement>;
   seriesId: number | null;
   teamNames: Record<TeamId, string>;
   gridTeamIds: Record<TeamId, string | null>;
@@ -104,6 +125,8 @@ export default function GameSummaryPanel({
     () => [...completedGames].sort((left, right) => left.game_number - right.game_number),
     [completedGames],
   );
+  const newestFirst = useMemo(() => gamesNewestFirst(games), [games]);
+  const score = useMemo(() => seriesScore(games), [games]);
   const championNames = useMemo(() => new Map(championCatalog.map((champion) => [champion.id, champion.name])), [championCatalog]);
   const runningScores = useMemo(() => {
     const scores = new Map<number, SeriesScore>();
@@ -175,107 +198,133 @@ export default function GameSummaryPanel({
   }, [refresh, seriesId]);
 
   const confidenceByGame = new Map((currentConfidence ?? []).map((item) => [item.gameNumber, item]));
+  const teamsSelected = Boolean(gridTeamIds.team_a && gridTeamIds.team_b && gridTeamIds.team_a !== gridTeamIds.team_b);
 
   return (
-    <aside aria-labelledby="summaries-title" className="rounded-lg border border-[#c8aa6e] bg-[#091428]/95 p-5 sm:p-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-bold uppercase tracking-[0.2em] text-[#f0dfb8]" id="summaries-title">Game summaries</h2>
-          <p className="mt-1 text-xs text-slate-500">Official Planner completions · What-If drafts are excluded</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="rounded-full border border-slate-700 px-2.5 py-1 text-[10px] uppercase tracking-wider text-slate-400">
-            {games.length} games
-          </span>
+    <aside
+      aria-labelledby="summaries-title"
+      className="fixed inset-x-3 bottom-3 top-20 z-50 flex flex-col overflow-hidden rounded-lg border border-[#C8AA6E] bg-[#091428] shadow-2xl shadow-black/60 outline-none sm:left-auto sm:w-[360px] lg:absolute lg:bottom-auto lg:right-0 lg:top-0 lg:max-h-[min(720px,calc(100vh-2rem))]"
+      hidden={!open}
+      id={panelId}
+      ref={panelRef}
+      role="dialog"
+      tabIndex={-1}
+    >
+      <header className="px-6 pt-6">
+        <div className="flex items-center gap-3">
+          <BookIcon className="shrink-0 text-[#785A28]" size={24} />
+          <h2 className="min-w-0 flex-1 font-display text-xl font-bold leading-7 tracking-[0.2px] text-[#F0E6D2]" id="summaries-title">
+            Game Summaries
+          </h2>
           <button
-            className="rounded border border-slate-600 px-2.5 py-1.5 text-[10px] font-semibold text-slate-200 hover:border-[#c8aa6e] disabled:opacity-50"
+            aria-label="Close game summaries"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#785A28] bg-[#010A13] text-[#F0E6D2] transition-colors hover:border-[#C8AA6E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8AA6E]"
+            onClick={onClose}
+            type="button"
+          >
+            <CloseIcon size={18} />
+          </button>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[10px] leading-[18px] text-[#F0E6D2]">
+            Official Planner games, newest first. What-If drafts are excluded.
+          </p>
+          <button
+            className="rounded border-[0.8px] border-[#785A28] px-2 py-0.5 text-[10px] font-bold leading-4 text-[#A09B8C] transition-colors hover:border-[#C8AA6E] hover:text-[#F0E6D2] focus-visible:outline-2 focus-visible:outline-[#C8AA6E] disabled:cursor-not-allowed disabled:opacity-50"
             disabled={seriesId === null || refreshing || loading}
             onClick={() => void refresh()}
             type="button"
           >
             {refreshing ? "Refreshing…" : "Refresh"}
           </button>
-          {seriesId !== null ? (
-            <Link className="rounded border border-slate-600 px-2.5 py-1.5 text-[10px] text-slate-300 hover:border-teal-300" href={`/series-planner?seriesId=${seriesId}`}>
-              Planner
-            </Link>
-          ) : null}
         </div>
+        {refreshError ? <p className="mt-2 text-[11px] text-[#F0A0A1]" role="alert">{refreshError}</p> : null}
       </header>
 
-      <p className="mt-3 text-[11px] leading-5 text-slate-500">
-        Official games come from the shared saved series draft. Coach notes remain local to this browser and game.
-      </p>
-      {refreshError ? <p className="mt-3 text-xs text-rose-200" role="alert">{refreshError}</p> : null}
-      {loading ? <p className="mt-4 text-xs text-slate-300" role="status">Loading the saved series draft…</p> : null}
-      {!loading && seriesId === null ? (
-        <p className="mt-4 rounded-md border border-slate-800 bg-[#06101f] p-4 text-xs leading-5 text-slate-400" role="status">
-          Open this report from a series to view its shared completed-game summaries.
-        </p>
-      ) : null}
-      {!loading && seriesId !== null && games.length === 0 ? (
-        <p className="mt-4 rounded-md border border-slate-800 bg-[#06101f] p-4 text-xs leading-5 text-slate-400" role="status">
-          No official games are saved in this series draft yet. What-If drafts never create summaries.
-        </p>
-      ) : null}
+      <div className="mt-3 min-h-0 flex-1 space-y-[11px] overflow-y-auto overscroll-contain px-6 pb-6">
+        {loading ? <PanelMessage>Loading the saved series draft…</PanelMessage> : null}
+        {!loading && seriesId === null ? (
+          <PanelMessage>Open this report from a series to view its shared completed-game summaries.</PanelMessage>
+        ) : null}
+        {!loading && seriesId !== null && games.length === 0 ? (
+          <PanelMessage>No official games are saved in this series draft yet. What-If drafts never create summaries.</PanelMessage>
+        ) : null}
 
-      {games.length > 0 ? (
-        <ol aria-label="Completed game summaries in chronological order" className="mt-4 space-y-3">
-          {games.map((game) => {
-            const score = runningScores.get(game.game_number) ?? { team_a: 0, team_b: 0 };
-            const confidence = confidenceByGame.get(game.game_number);
-            const contextFallback = confidence?.matchup
-              ? confidence.matchup.team_a.context_fallback || confidence.matchup.team_b.context_fallback
-              : false;
-            return (
-              <li key={`${seriesId}-${game.game_number}`}>
-                <details className="group rounded-md border border-slate-800 bg-[#06101f]">
-                  <summary className="cursor-pointer list-none rounded-md p-3 outline-none focus-visible:ring-2 focus-visible:ring-[#c8aa6e]">
-                    <span className="block text-xs font-semibold text-slate-100">Series {seriesId} · Game {game.game_number}</span>
-                    <span className="mt-1 block break-words text-[11px] text-slate-400">
-                      {teamNames.team_a} {score.team_a}–{score.team_b} {teamNames.team_b} · Winner: {teamNames[game.winner]}
-                    </span>
-                    <span aria-hidden="true" className="mt-2 block text-[10px] text-slate-500 group-open:hidden">Expand summary</span>
-                    <span aria-hidden="true" className="mt-2 hidden text-[10px] text-slate-500 group-open:block">Collapse summary</span>
-                  </summary>
-                  <div className="space-y-3 border-t border-slate-800 px-3 py-3">
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {(["team_a", "team_b"] as const).map((teamId) => (
-                        <section className="space-y-1.5 rounded border border-slate-800 p-2" key={teamId}>
-                          <h3 className="text-[11px] font-semibold text-slate-200">{teamNames[teamId]}</h3>
-                          <DraftActions championNames={championNames} game={game} kind="pick" teamId={teamId} />
-                          <DraftActions championNames={championNames} game={game} kind="ban" teamId={teamId} />
-                        </section>
-                      ))}
+        {games.length > 0 ? (
+          <>
+            <div
+              aria-label={`Series score: ${teamNames.team_a} ${score.team_a}, ${teamNames.team_b} ${score.team_b}`}
+              className="flex items-center justify-between gap-3 rounded-lg border border-[#C89B3C] bg-[#010A13] p-3"
+              role="group"
+            >
+              <span className="font-display text-xs font-bold uppercase leading-[18px] tracking-[1.6px] text-[#C89B3C]">Series score</span>
+              <span className="font-display text-xs font-bold leading-[18px] tracking-[1.6px] tabular-nums text-[#F0E6D2]">
+                {score.team_a} - {score.team_b}
+              </span>
+            </div>
+            <ol aria-label="Completed game summaries, newest first" className="space-y-[11px]">
+              {newestFirst.map((game, index) => {
+                const after = runningScores.get(game.game_number) ?? { team_a: 0, team_b: 0 };
+                const confidence = confidenceByGame.get(game.game_number);
+                const contextFallback = confidence?.matchup
+                  ? confidence.matchup.team_a.context_fallback || confidence.matchup.team_b.context_fallback
+                  : false;
+                return (
+                  <li
+                    className="space-y-2 rounded-lg border border-[#785A28] bg-[#010A13] p-3"
+                    key={`${seriesId}-${game.game_number}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display text-xs font-bold uppercase leading-[18px] tracking-[1.6px] text-[#F0E6D2]">
+                        Game {game.game_number}
+                      </h3>
+                      {index === 0 ? (
+                        <span className="font-display text-[10px] font-bold uppercase leading-4 tracking-[1px] text-[#A09B8C]">Newest</span>
+                      ) : null}
                     </div>
+                    <p className="break-words text-xs font-bold uppercase leading-[18px] text-[#C8AA6E]">
+                      {teamNames.team_a} vs. {teamNames.team_b}
+                    </p>
                     {confidence?.matchup ? (
-                      <div className="space-y-1">
-                        <p className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
-                          Situational confidence
-                          <ConfidenceBadge
-                            tier={confidence.matchup.matchup_confidence.tier}
-                            sampleSize={confidence.matchup.matchup_confidence.sample_size}
-                          />
-                        </p>
-                        {contextFallback ? <p className="text-[10px] text-amber-100">A context slice had fewer than 5 complete games; overall tendencies were used for that team.</p> : null}
-                      </div>
+                      <TierBadge confidence={confidence.matchup.matchup_confidence} size="sm" />
                     ) : (
-                      <p className="text-[10px] text-slate-500">
-                        {confidence?.error ?? (
-                          gridTeamIds.team_a && gridTeamIds.team_b && gridTeamIds.team_a !== gridTeamIds.team_b
-                            ? "Loading situational confidence…"
-                            : "Situational confidence unavailable until two distinct GRID teams are selected."
-                        )}
+                      <p className="text-[10px] leading-4 text-[#A09B8C]">
+                        {confidence?.error ?? (teamsSelected
+                          ? "Loading situational confidence…"
+                          : "Situational confidence unavailable until two distinct GRID teams are selected.")}
                       </p>
                     )}
-                    <CoachNotes gameNumber={game.game_number} seriesId={seriesId ?? 0} teamNames={teamNames} />
-                  </div>
-                </details>
-              </li>
-            );
-          })}
-        </ol>
-      ) : null}
+                    <p className="text-[11px] leading-[18px] text-[#C8AA6E]">
+                      {teamNames[game.winner]} won. Series {after.team_a}–{after.team_b} after this game
+                      {game.team_sides?.team_a ? ` · ${teamNames.team_a} on ${game.team_sides.team_a} side` : ""}.
+                    </p>
+                    <details className="group">
+                      <summary className="cursor-pointer text-[10px] font-bold uppercase leading-4 tracking-[1px] text-[#A09B8C] hover:text-[#F0E6D2] focus-visible:outline-2 focus-visible:outline-[#C8AA6E]">
+                        Draft and coach notes
+                      </summary>
+                      <div className="mt-2 space-y-2">
+                        {(["team_a", "team_b"] as const).map((teamId) => (
+                          <section className="space-y-1 rounded border-[0.8px] border-[#785A28]/60 p-2" key={teamId}>
+                            <h4 className="text-[11px] font-bold text-[#F0E6D2]">{teamNames[teamId]}</h4>
+                            <DraftActions championNames={championNames} game={game} kind="pick" teamId={teamId} />
+                            <DraftActions championNames={championNames} game={game} kind="ban" teamId={teamId} />
+                          </section>
+                        ))}
+                        {contextFallback ? (
+                          <p className="text-[10px] leading-4 text-[#C89B3C]">
+                            A context slice had fewer than 5 complete games; overall tendencies were used for that team.
+                          </p>
+                        ) : null}
+                        <CoachNotes gameNumber={game.game_number} seriesId={seriesId ?? 0} teamNames={teamNames} />
+                      </div>
+                    </details>
+                  </li>
+                );
+              })}
+            </ol>
+          </>
+        ) : null}
+      </div>
     </aside>
   );
 }

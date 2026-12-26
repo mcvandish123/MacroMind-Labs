@@ -19,9 +19,12 @@ from api.schemas.scouting import (
     ScoutingReportFilters,
     ScoutingSampleCounts,
     ScoutingSeriesData,
+    ScoutingSituations,
     ScoutingTeam,
     ScoutingTeamOption,
     ScoutingTeamsResponse,
+    SituationGroup,
+    SituationSlice,
 )
 from api.services.data_loader import ScoutingDataProvider
 
@@ -44,6 +47,17 @@ METHODOLOGY = [
     "Pre-game scores count only earlier numbered games in the same series with known results; unknown score histories are not guessed.",
     "Recent changes compare the latest 10 dated eligible games with the immediately preceding 10; changes are suppressed unless both periods contain at least 5 games.",
 ]
+
+SITUATION_METHODOLOGY = [
+    "Situation slices use the same counts and complete-draft denominators as the report; each slice rate divides by complete team-games in that slice.",
+    "Each slice lists the team's overall most frequent picks or bans, including slices where that champion has zero occurrences.",
+    "Series standing uses the selected team's pre-game score in the same series: Leading has more wins than the opponent, Tied equal wins, Trailing fewer wins.",
+    "Games with an unknown side or pre-game score are excluded from that breakdown and reported as unknown games; they are not guessed.",
+    "Confidence tiers describe each slice's complete-draft sample size: fewer than 5 is insufficient, 5–19 Low, 20–49 Medium, and 50+ High.",
+]
+
+SIDE_LABELS = {"blue": "Blue side", "red": "Red side"}
+STANDING_LABELS = {"leading": "Leading", "tied": "Tied", "trailing": "Trailing"}
 
 
 @dataclass(frozen=True)
@@ -278,6 +292,160 @@ class ScoutingStatsService:
             warnings=warnings,
             methodology=METHODOLOGY,
         )
+
+    def get_situations(self, team_id: str, *, limit: int = 5) -> ScoutingSituations:
+        team_id = team_id.strip()
+        series_ids, _, valid_series, warnings = self._load_series_data()
+        if not series_ids or not valid_series:
+            message = "No complete, valid GRID series data is available for scouting."
+            empty_slice = self._situation_slice("overall", "All games", [], {})
+            return ScoutingSituations(
+                status="unavailable",
+                team_id=team_id,
+                overall=empty_slice,
+                by_side=SituationGroup(dimension="side", unknown_games=0),
+                by_game_number=SituationGroup(dimension="game_number", unknown_games=0),
+                by_series_standing=SituationGroup(dimension="series_standing", unknown_games=0),
+                warnings=[*warnings, message],
+                methodology=SITUATION_METHODOLOGY,
+            )
+
+        team_name, team_games = self._load_team_games(team_id, valid_series)
+        overall_complete = [entry for entry in team_games if entry.game.draft_coverage == "complete"]
+        focus = {
+            kind: self._observations(overall_complete, kind)[:limit]
+            for kind in ("pick", "ban")
+        }
+        overall = self._situation_slice("overall", "All games", team_games, focus)
+
+        by_side = SituationGroup(
+            dimension="side",
+            slices=[
+                self._situation_slice(
+                    side,
+                    label,
+                    [entry for entry in team_games if entry.team.side == side],
+                    focus,
+                )
+                for side, label in SIDE_LABELS.items()
+            ],
+            unknown_games=sum(entry.team.side is None for entry in team_games),
+        )
+        game_numbers = sorted({entry.game.game_number for entry in team_games})
+        by_game_number = SituationGroup(
+            dimension="game_number",
+            slices=[
+                self._situation_slice(
+                    str(number),
+                    f"Game {number}",
+                    [entry for entry in team_games if entry.game.game_number == number],
+                    focus,
+                )
+                for number in game_numbers
+            ],
+            unknown_games=0,
+        )
+        by_series_standing = SituationGroup(
+            dimension="series_standing",
+            slices=[
+                self._situation_slice(
+                    standing,
+                    label,
+                    [
+                        entry
+                        for entry in team_games
+                        if self._series_standing(entry.score_before) == standing
+                    ],
+                    focus,
+                )
+                for standing, label in STANDING_LABELS.items()
+            ],
+            unknown_games=sum(entry.score_before is None for entry in team_games),
+        )
+
+        has_partial_data = any(
+            series.status != "available"
+            or any(game.draft_coverage != "complete" for game in series.games)
+            for series in valid_series
+        )
+        if not team_games:
+            status = "empty"
+        elif (
+            has_partial_data
+            or len(overall_complete) != len(team_games)
+            or by_side.unknown_games
+            or by_series_standing.unknown_games
+        ):
+            status = "partial"
+        else:
+            status = "available"
+
+        return ScoutingSituations(
+            status=status,
+            team_id=team_id,
+            team_name=team_name,
+            overall=overall,
+            by_side=by_side,
+            by_game_number=by_game_number,
+            by_series_standing=by_series_standing,
+            warnings=warnings,
+            methodology=SITUATION_METHODOLOGY,
+        )
+
+    def _situation_slice(
+        self,
+        key: str,
+        label: str,
+        entries: list[_TeamGame],
+        focus: dict[DraftKind, list[ChampionObservation]],
+    ) -> SituationSlice:
+        complete_games = [entry for entry in entries if entry.game.draft_coverage == "complete"]
+        return SituationSlice(
+            key=key,
+            label=label,
+            filter_matched_team_games=len(entries),
+            complete_draft_games=len(complete_games),
+            picks=self._observations_for(complete_games, "pick", focus.get("pick", [])),
+            bans=self._observations_for(complete_games, "ban", focus.get("ban", [])),
+            confidence=self._confidence(len(complete_games)),
+        )
+
+    @classmethod
+    def _observations_for(
+        cls,
+        games: list[_TeamGame],
+        kind: DraftKind,
+        champions: list[ChampionObservation],
+    ) -> list[ChampionObservation]:
+        observed = {item.champion_id: item for item in cls._observations(games, kind)}
+        denominator = len(games)
+        tier = cls._confidence(denominator).tier
+        rate_low, rate_high = cls._wilson(0, denominator)
+        return [
+            observed.get(champion.champion_id)
+            or ChampionObservation(
+                champion_id=champion.champion_id,
+                champion_name=champion.champion_name,
+                count=0,
+                denominator=denominator,
+                rate=0,
+                rate_low=rate_low,
+                rate_high=rate_high,
+                sample_size=denominator,
+                confidence=tier,
+            )
+            for champion in champions
+        ]
+
+    @staticmethod
+    def _series_standing(score: tuple[int, int] | None) -> str | None:
+        if score is None:
+            return None
+        if score[0] > score[1]:
+            return "leading"
+        if score[0] < score[1]:
+            return "trailing"
+        return "tied"
 
     def get_matchup(
         self,

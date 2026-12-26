@@ -249,6 +249,43 @@ class ScoutingReport(BaseModel):
     methodology: list[str] = Field(default_factory=list)
 
 
+SituationDimension = Literal["side", "game_number", "series_standing"]
+
+
+class SituationSlice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(min_length=1)
+    label: str = Field(min_length=1)
+    filter_matched_team_games: int = Field(ge=0)
+    complete_draft_games: int = Field(ge=0)
+    picks: list[ChampionObservation] = Field(default_factory=list)
+    bans: list[ChampionObservation] = Field(default_factory=list)
+    confidence: ScoutingConfidence
+
+
+class SituationGroup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dimension: SituationDimension
+    slices: list[SituationSlice] = Field(default_factory=list)
+    unknown_games: int = Field(ge=0)
+
+
+class ScoutingSituations(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: ScoutingDataStatus
+    team_id: str = Field(min_length=1)
+    team_name: str | None = None
+    overall: SituationSlice
+    by_side: SituationGroup
+    by_game_number: SituationGroup
+    by_series_standing: SituationGroup
+    warnings: list[str] = Field(default_factory=list)
+    methodology: list[str] = Field(default_factory=list)
+
+
 class ScoutingSummaryScore(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

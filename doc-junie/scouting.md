@@ -59,3 +59,51 @@
 - **Result:** Backend pytest passed (144 tests) and Ruff passed. Frontend Node tests passed (10 tests) and `npm run lint` passed. The production bundle compiled, but the TypeScript stage remains blocked by the existing empty `planner`, `practice`, `series/new`, and `stage` route modules. The local GRID smoke check returned Cloud9 Kia (47351) overall `high`, n=137, and 29 Cloud9–FlyQuest games (16–13); the response status is partial because the feed contains incomplete/unusable sessions. The new GRID-ID columns are in the SQL migration but were not applied or verified against live Supabase. Vercel does not include the local GRID files, so file-based scouting can be unavailable there. No browser interaction run was performed.
 - **Time saved:** Not measured.
 - **PR:** Pending.
+
+### 2026-12-25 · Lucas Brandon Santos · Scout Report Frontend — Figma Design Integration
+
+- **Tool:** Junie in PyCharm; PowerShell; Chrome DevTools CLI bundled with the IDE.
+- **Asked:** Rebuild the Scout Report to match the Figma frames `4. Scout Report.png` and `4. Scout Report-1.png`, using the exported Figma CSS and the HiArrowNarrowRight icon as references. Keep all existing data, filters and Series Planner integration, and show no invented statistics.
+- **How Junie was used:**
+  - Read the code, both PNGs and the 26,795-line Figma CSS. A helper agent extracted the CSS values into a short token list.
+  - Proposed a plan, and three decisions were made with me: an opt-in NavBar `links` prop, a new backend endpoint for situational stats, and a collapsible Report settings panel.
+  - Implemented the plan, then checked the page in a local browser against the PNGs.
+- **Produced:**
+  - The Figma Scout Report: background glows, Prep Day navigation and tabs, controls row, two team comparison cards, Picks and Bans by Situation, Fearless Fallbacks, Recent Changes, and the Game Summaries overlay.
+  - `GET /scouting/situations`: top picks and bans by side, game number and Leading/Tied/Trailing. Standing comes from the selected team's pre-game score; unknown sides and scores are counted and left out.
+- **Changed:**
+  - Backend:
+    - Added the situation models to `apps/apis/src/api/schemas/scouting.py`.
+    - Added `get_situations` and helpers to `apps/apis/src/api/services/scouting_stats.py`; existing methods and `METHODOLOGY` are unchanged.
+    - Added the route to `apps/apis/src/api/routers/scouting.py`.
+    - Added `apps/apis/tests/test_scouting_situations.py`.
+  - Frontend:
+    - Added the opt-in `links` prop and `prep-day` page to `apps/web/src/components/NavBar.tsx`; the default output is unchanged.
+    - Added the situation types and client to `apps/web/src/services/api-types.ts` and `api.ts`.
+    - Rebuilt `ScoutReport.tsx` and `GameSummaryPanel.tsx`.
+    - Added `fonts.ts`, `report-view-model.ts` and `report-view-model.test.mjs`.
+    - Added `components/` with ScoutIcons, TierBadge, SegmentedToggle, ReportSection, ChampionPortrait, PrepDayTabs, ReportControls, ReportSettings, TeamComparisonCard, SituationBreakdown, FearlessFallbacks and RecentChangesSection.
+    - Updated the scouting `README.md`.
+  - `ConfidenceBadge.tsx`, `layout.tsx`, `globals.css`, env files and database schemas were not changed.
+- **Decisions:**
+  - Badges keep backend tiers: the Figma shows "HIGH · 12 GAMES", but 12 games is Low.
+  - Situation bar segments are scaled by each slice's rate, and exact counts appear on hover and to screen readers.
+  - Recent Changes cards are labelled from the existing recent and previous counts: New, Shift and Dropped.
+  - Fearless shows the backend's "unsupported" message and no champions.
+  - Game summaries show the winner, running score and matchup confidence, not generated text.
+  - Situational breakdowns cover the full GRID history, while Report settings filters still apply to the comparison cards and Recent Changes.
+- **Result:**
+  - Backend: pytest passed (216 tests, 8 new) and Ruff passed.
+  - Frontend: `npm run lint` passed and Node tests passed (10 tests, 7 new). `tsc --noEmit` shows errors only in generated `.next` validator files for the existing empty `planner`, `series/new` and `stage` route modules. `npm run build` compiled, then failed type checking on those same modules.
+  - Browser check with local GRID data at 1440px:
+    - The default page and the open Game Summaries panel (series 11) were compared with both PNGs, and the By Side colours were corrected afterwards.
+    - Cloud9 Kia's situation slices each add up to 137 complete drafts.
+    - Escape, the close button and the icon each close the panel and return focus to the icon.
+    - Switching Picks and Bans made no network request, and switching back to a team reused its cached data.
+    - Prep Day links and the planner link keep `?seriesId=`, and Series Planner still shows the five-link NavBar.
+    - No horizontal overflow at 1920, 1366, 1280, 1024, 768 and 390px.
+  - The first GRID load took about 130s before results were cached.
+- **Limitations:** Live Supabase was not written to; a series that already existed was used. Error and empty states were checked through tests and code paths, not by stopping the backend. The shared NavBar keeps its own type size. Report settings and data-quality notes are additions not in the Figma frames. Figma's "Bans Orianna first" card needs ban order, which the API doesn't provide.
+- **Human review needed:** Visual sign-off against the Figma frames. Confirm that rate-scaled situation bars and the New/Shift/Dropped rules suit coaches. Review the shared NavBar `links` prop with its owners.
+- **Time saved:** Not measured.
+- **PR:** Pending.
