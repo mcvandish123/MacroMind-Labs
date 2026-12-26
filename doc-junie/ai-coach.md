@@ -110,7 +110,7 @@
 - **Time saved:** ~
 - **PR:** ~
 
-### 2026-12-24 · Arielle · AI Rival Coach: Tendencies endpoint (#28)
+### 2026-12-24 · Arielle · AI Rival Coach: Tendencies endpoint (#29)
 
 - **Tool:** Claude (claude.ai chat, Claude Opus 5.5)
 - **Asked:** Add the `/ai-coach` router with `GET /ai-coach/tendencies`, write the endpoint tests, and check the endpoint against real GRID data.
@@ -120,7 +120,7 @@
 - **Time saved:** ~
 - **PR:** #29
 
-### 2026-12-24 · Arielle · AI Rival Coach: Tendencies endpoint test review (#28)
+### 2026-12-24 · Arielle · AI Rival Coach: Tendencies endpoint test review (#29)
 
 - **Tool:** Junie in PyCharm (JetBrains AI Ultimate)
 - **Asked:** Review the endpoint tests, add tests for the OpenAPI entry, a `team_id` with surrounding spaces and a response with `null` usage bars, and check that every test removes its dependency overrides.
@@ -129,3 +129,63 @@
 - **Result:** 11 passed; 177 in the full suite.
 - **Time saved:** ~
 - **PR:** #29
+
+### 2026-12-25 · Arielle · AI Rival Coach: Critique endpoint (#32)
+
+- **Tool:** Claude (claude.ai chat, Claude Opus 5.5)
+- **Asked:** Add `POST /ai-coach/critique` on top of the critique service, then check it on real data.
+- **Produced:** The endpoint reuses the scouting service and Roj's player pools provider and calls `critique_draft()`; invalid drafts get 422 from the schema.
+- **Changed:** Nothing after the check.
+- **Result:** A real draft (Cloud9 Kia vs. 100 Thieves, Game 3) returned a grounded critique: every evidence line matched a computed fact, champion IDs matched between Supabase and the GRID files, and nothing was invented. The advice was shallow (it mostly restated facts); follow-up planned.
+- **Time saved:** ~
+- **PR:** [#32]
+
+### 2026-12-25 · Arielle · AI Rival Coach: Critique endpoint tests (#32)
+
+- **Tool:** Junie in PyCharm (JetBrains AI Ultimate)
+- **Asked:** Test `POST /ai-coach/critique` with both dependencies overridden: result pass-through and argument order, statuses, real wiring without calling the LLM, invalid drafts, OpenAPI.
+- **Produced:** 9 tests.
+- **Changed:** Junie also patched `critique_draft`'s default `llm` argument, which still held the original `chat`; patching the module alone could have let the test call Groq.
+- **Result:** 20 endpoint tests; 217 in the full suite.
+- **Time saved:** ~
+- **PR:** [#32]
+
+### 2026-12-25 · Arielle · AI Rival Coach: Match picker endpoints (#32)
+
+- **Tool:** Claude (claude.ai chat, Claude Opus 5.5)
+- **Asked:** Endpoints for the "Match to practice" and "Game" dropdowns.
+- **Produced:** Schemas, `services/ai_coach_matches.py` (SQL over `grid.series`, `grid.games`, `grid.teams`; series grouped into two teams regardless of side, optional team filter, newest first) and `GET /ai-coach/series` and `GET /ai-coach/series/{series_id}/games` (503 if the database fails, 404 for a series with no games).
+- **Changed:** Fixed import order and a leftover comment flagged by `ruff`.
+- **Result:** On real data, Cloud9 Kia's 53 series all included Cloud9 Kia, newest first; one Bo5 vs. LYON listed games 1–4 with sides and winners (LYON won 3–1).
+- **Time saved:** ~
+- **PR:** [#32]
+
+### 2026-12-25 · Arielle · AI Rival Coach: Match picker tests (#32)
+
+- **Tool:** Junie in PyCharm (JetBrains AI Ultimate)
+- **Asked:** Test the row conversion, the SQL parameters, and both routes (lists, team filter, 404, 503, 422, OpenAPI).
+- **Produced:** `tests/test_ai_coach_matches.py` and new endpoint tests.
+- **Changed:** Nothing needed.
+- **Result:** 233 tests in the full suite.
+- **Time saved:** ~
+- **PR:** [#32]
+
+### 2026-12-25 · Arielle · AI Rival Coach: Comfort picks per player (#32)
+
+- **Tool:** Claude (claude.ai chat, Claude Opus 5.5)
+- **Asked:** Make the tendencies chart readable: the team's top 5 champions clustered in two roles, so usage stayed at 10–18%.
+- **Produced:** Comfort picks are now each current player's top 2 champions from the player pools, with role and player name, falling back to the top 5 overall when pools are unavailable; `comfort_source` says which was used. The endpoint passes the pools provider, and one endpoint test was updated for the new argument.
+- **Changed:** A schema type had been placed inside a model class; moved to the top level.
+- **Result:** On real data, Cloud9 Kia's Game 1 usage rose from 18% to 30%. Players' wide pools cap usage near 30%; Games 4–5 are too small to read.
+- **Time saved:** ~
+- **PR:** [#32]
+
+### 2026-12-25 · Arielle · AI Rival Coach: Comfort pick tests (#32)
+
+- **Tool:** Junie in PyCharm (JetBrains AI Ultimate)
+- **Asked:** Test per-player comfort picks: ranking and ties, shared champions, sparse players, usage, the fallback, the trimmed team ID and database errors.
+- **Produced:** `TeamPools` test builders and 11 new tests.
+- **Changed:** Nothing needed.
+- **Result:** 20 tendencies tests; 244 in the full suite.
+- **Time saved:** ~
+- **PR:** [#32]

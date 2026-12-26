@@ -1,8 +1,19 @@
-from api.schemas.ai_coach import ComfortPick, GameNumberUsage, OpponentTendencies
+from api.schemas.ai_coach import (
+    ComfortPick,
+    ComfortSource,
+    GameNumberUsage,
+    OpponentTendencies,
+)
+from api.schemas.pools import TeamPools
 from api.schemas.scouting import ScoutingReport
+from api.services.grid_database import GridDatabaseError
+from api.services.player_pools import PlayerPoolsProvider
 from api.services.scouting_stats import ScoutingStatsService
 
 COMFORT_PICK_COUNT = 5  # The team's top 5 most-picked champions count as comfort picks.
+COMFORT_PICKS_PER_PLAYER = (
+    2  # With player pools: each current player's top 2 champions.
+)
 PICKS_PER_GAME = 5
 GAME_NUMBERS = range(1, 6)  # Game 1 to Game 5 of a series.
 
@@ -11,7 +22,9 @@ UNAVAILABLE_MESSAGE = "Scouting data is unavailable right now."
 
 
 def build_tendencies(
-    overall: ScoutingReport, by_game: dict[int, ScoutingReport]
+    overall: ScoutingReport,
+    by_game: dict[int, ScoutingReport],
+    pools: TeamPools | None = None,
 ) -> OpponentTendencies:
     """Comfort-pick usage per game number, from scouting reports.
 
@@ -32,17 +45,51 @@ def build_tendencies(
             status="insufficient_data", message=INSUFFICIENT_DATA_MESSAGE, **base
         )
 
-    comfort = _comfort_picks(overall)
+    comfort, source = _choose_comfort_picks(overall, pools)
     comfort_ids = {pick.champion_id for pick in comfort}
     bars = [_usage(number, by_game.get(number), comfort_ids) for number in GAME_NUMBERS]
 
     return OpponentTendencies(
         status="ok",
         comfort_picks=comfort,
+        comfort_source=source,
         by_game=bars,
         insight=_insight(bars),
         **base,
     )
+
+
+def _choose_comfort_picks(
+    overall: ScoutingReport, pools: TeamPools | None
+) -> tuple[list[ComfortPick], ComfortSource]:
+    """Per-player comfort picks when pools are known, otherwise the team's top picks."""
+    if pools is not None:
+        from_pools = _comfort_from_pools(pools)
+        if from_pools:
+            return from_pools, "player_pools"
+    return _comfort_picks(overall), "team_picks"
+
+
+def _comfort_from_pools(pools: TeamPools) -> list[ComfortPick]:
+    """Each current player's most-played champions; a champion two players share counts once."""
+    picks: list[ComfortPick] = []
+    seen: set[str] = set()
+    for player in pools.players:
+        top = sorted(player.champions, key=lambda record: (-record.games, record.name))
+        for record in top[:COMFORT_PICKS_PER_PLAYER]:
+            if record.champion_id in seen:
+                continue
+            seen.add(record.champion_id)
+            picks.append(
+                ComfortPick(
+                    champion_id=record.champion_id,
+                    champion_name=record.name,
+                    games=record.games,
+                    role=player.role,
+                    player_name=player.name,
+                )
+            )
+    return picks
 
 
 def _comfort_picks(overall: ScoutingReport) -> list[ComfortPick]:
@@ -102,12 +149,24 @@ def _insight(bars: list[GameNumberUsage]) -> str | None:
 
 
 def get_opponent_tendencies(
-    team_id: str, scouting_service: ScoutingStatsService
+    team_id: str,
+    scouting_service: ScoutingStatsService,
+    pools_provider: PlayerPoolsProvider | None = None,
 ) -> OpponentTendencies:
-    """Load the reports the chart needs: all games, then each game number."""
+    """Load the reports the chart needs, plus the team's player pools when available."""
     overall = scouting_service.get_report(team_id)
     by_game = {
         number: scouting_service.get_report(team_id, game_number=number)
         for number in GAME_NUMBERS
     }
-    return build_tendencies(overall, by_game)
+    return build_tendencies(overall, by_game, _load_pools(team_id, pools_provider))
+
+
+def _load_pools(team_id: str, provider: PlayerPoolsProvider | None) -> TeamPools | None:
+    """The team's player pools, or None if there is no provider or the database fails."""
+    if provider is None:
+        return None
+    try:
+        return provider.get_pools(team_id.strip())
+    except GridDatabaseError:
+        return None

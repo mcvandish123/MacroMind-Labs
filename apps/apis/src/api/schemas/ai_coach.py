@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -61,6 +62,7 @@ class CritiqueResult(BaseModel):
 # --- Opponent tendencies -----------------------------------------------------
 
 TendenciesStatus = Literal["ok", "insufficient_data", "unavailable"]
+ComfortSource = Literal["player_pools", "team_picks"]
 
 
 class ComfortPick(BaseModel):
@@ -69,6 +71,8 @@ class ComfortPick(BaseModel):
     champion_id: str = Field(min_length=1)
     champion_name: str | None = None
     games: int = Field(ge=0)
+    role: str | None = None
+    player_name: str | None = None
 
 
 class GameNumberUsage(BaseModel):
@@ -89,8 +93,43 @@ class OpponentTendencies(BaseModel):
     team_id: str = Field(min_length=1)
     team_name: str | None = None
     comfort_picks: list[ComfortPick] = Field(default_factory=list)
+    comfort_source: ComfortSource = "team_picks"
     by_game: list[GameNumberUsage] = Field(default_factory=list)
     sample_size: int = Field(ge=0)
     confidence: ScoutingConfidenceTier
     insight: str | None = None
     message: str | None = None
+
+
+# --- Match picker --------------------------------------------------------------
+
+
+class PracticeTeam(BaseModel):
+    """A team as shown in the match picker."""
+
+    team_id: str = Field(min_length=1)
+    name: str
+
+
+class PracticeSeries(BaseModel):
+    """One series in the "Match to practice" dropdown."""
+
+    series_id: str = Field(min_length=1)
+    event: str
+    stage: str | None = None
+    scheduled_start: datetime | None = None
+    best_of: int | None = None
+    team_a: PracticeTeam
+    team_b: PracticeTeam
+    games_played: int = Field(ge=1)
+
+
+class PracticeGame(BaseModel):
+    """One game in the "Game" dropdown, for the selected series."""
+
+    game_id: str = Field(min_length=1)
+    game_number: int = Field(ge=1)
+    blue: PracticeTeam | None = None
+    red: PracticeTeam | None = None
+    winner_team_id: str | None = None
+    started_at: datetime | None = None
