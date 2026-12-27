@@ -1,27 +1,49 @@
+"use client";
+
 import Image from "next/image";
+import { useState } from "react";
 
 import NavBar from "@/components/NavBar";
 import { LaneIcon } from "@/features/champion-assets/ChampionArt";
-import ConfidenceBadge from "@/features/scouting/ConfidenceBadge";
+import { api } from "@/services/api";
 
 import { DRAFT_ROLES } from "../series-planner/planner-state";
 import { MAP_IMAGE } from "../series-setup/map-projection";
+import CritiquePanel from "./CritiquePanel";
+import LoadError from "./LoadError";
 import Panel from "./Panel";
+import { seriesLabel } from "./practice-utils";
+import { EMPTY_BOX, FIELD_LABEL, GOLD_LABEL, SELECT, TEAL_LABEL } from "./styles";
+import TendenciesPanel from "./TendenciesPanel";
+import { useLoad } from "./use-load";
 
-// Page shell only: every control is disabled until the step that makes it work.
+// The draft, strategy board, laning map and chat stay disabled until the changes that make them work.
 const CARD_FILTERS = ["All cards", "Scenarios", "Lanes", "Items", "Analytics", "Docs"];
 const STRATEGY_CARDS = ["Bot lane strategy", "Item strategy"];
-const GAME_NUMBERS = [1, 2, 3, 4, 5];
 const QUICK_PROMPTS = ["Show a safer bot lane option", "Plan around their jungle", "Explain this to my players"];
-
-const FIELD_LABEL = "mb-2 block font-display text-xs font-bold uppercase tracking-[0.14em] text-amber-100";
-const SELECT =
-  "w-full border border-[#785A28] bg-[#091428] px-3 py-2.5 text-sm text-slate-300 disabled:opacity-80";
-const EMPTY_BOX = "rounded bg-[#050b15] px-3 py-3 text-sm text-slate-400";
-const TEAL_LABEL = "font-display text-xs font-bold uppercase tracking-[0.14em] text-teal-300";
-const GOLD_LABEL = "font-display text-xs font-bold uppercase tracking-[0.14em] text-[#c8aa6e]";
+// A stable function, so useLoad only runs again when its key changes.
+const loadSeries = () => api.getPracticeSeries();
 
 export default function PracticeBoard() {
+  const [seriesId, setSeriesId] = useState("");
+  const [gameId, setGameId] = useState("");
+  const [coachTeamId, setCoachTeamId] = useState("");
+
+  const seriesList = useLoad("series", loadSeries);
+  const games = useLoad(seriesId || null, api.getPracticeGames);
+  const series = seriesList.data?.find((item) => item.series_id === seriesId) ?? null;
+  // Start with the first game once the list has loaded.
+  const game = games.data?.find((item) => item.game_id === gameId) ?? games.data?.[0] ?? null;
+
+  const rival = series ? (series.team_a.team_id === coachTeamId ? series.team_b : series.team_a) : null;
+  const tendencies = useLoad(rival?.team_id ?? null, api.getOpponentTendencies);
+
+  function chooseSeries(id: string) {
+    setSeriesId(id);
+    setGameId("");
+    setCoachTeamId(seriesList.data?.find((item) => item.series_id === id)?.team_a.team_id ?? "");
+  }
+
   return (
     <main
       className="min-h-screen bg-[#050d19] text-slate-200"
@@ -42,29 +64,83 @@ export default function PracticeBoard() {
               Practice a draft against an AI opponent, then review it with evidence from past matches.
             </p>
           </div>
-          <span className="rounded border border-[#785A28]/60 bg-[#091428]/75 px-3 py-2 text-xs uppercase tracking-[0.14em] text-[#e7d5aa]">
-            Sample data
-          </span>
         </div>
 
-        <div className="mt-6 grid gap-4 sm:grid-cols-[minmax(0,1fr)_210px]">
-          <div>
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_260px_210px]">
+          <div className="sm:col-span-2 lg:col-span-1">
             <label className={FIELD_LABEL} htmlFor="practice-match">
               Match to practice
             </label>
-            <select className={SELECT} defaultValue="" disabled id="practice-match">
-              <option value="">No match selected</option>
+            <select
+              className={SELECT}
+              disabled={!seriesList.data?.length}
+              id="practice-match"
+              onChange={(event) => chooseSeries(event.target.value)}
+              value={seriesId}
+            >
+              <option value="">
+                {seriesList.loading ? "Loading matches…" : seriesList.data?.length === 0 ? "No matches found" : "No match selected"}
+              </option>
+              {seriesList.data?.map((item) => (
+                <option key={item.series_id} value={item.series_id}>
+                  {seriesLabel(item)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={FIELD_LABEL} htmlFor="practice-team">
+              You coach
+            </label>
+            <select
+              className={SELECT}
+              disabled={!series}
+              id="practice-team"
+              onChange={(event) => setCoachTeamId(event.target.value)}
+              value={coachTeamId}
+            >
+              {series ? (
+                [series.team_a, series.team_b].map((team) => (
+                  <option key={team.team_id} value={team.team_id}>
+                    {team.name}
+                  </option>
+                ))
+              ) : (
+                <option value="">No team</option>
+              )}
             </select>
           </div>
           <div>
             <label className={FIELD_LABEL} htmlFor="practice-game">
               Game
             </label>
-            <select className={SELECT} defaultValue="" disabled id="practice-game">
-              <option value="">No game</option>
+            <select
+              className={SELECT}
+              disabled={!games.data}
+              id="practice-game"
+              onChange={(event) => setGameId(event.target.value)}
+              value={game?.game_id ?? ""}
+            >
+              {game ? (
+                games.data?.map((item) => (
+                  <option key={item.game_id} value={item.game_id}>
+                    Game {item.game_number}
+                  </option>
+                ))
+              ) : (
+                <option value="">{games.loading ? "Loading games…" : "No game"}</option>
+              )}
             </select>
           </div>
         </div>
+        {seriesList.error || games.error ? (
+          <div className="mt-4">
+            <LoadError
+              message={seriesList.error ?? games.error ?? ""}
+              onRetry={seriesList.error ? seriesList.retry : games.retry}
+            />
+          </div>
+        ) : null}
 
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_360px]">
           <div className="min-w-0 space-y-6">
@@ -72,18 +148,15 @@ export default function PracticeBoard() {
             <StrategyBoard />
             <div className="grid gap-6 md:grid-cols-2">
               <LaningPanel />
-              <TendenciesPanel />
+              <TendenciesPanel tendencies={tendencies} />
             </div>
             <Panel title="Why this plan works">
               <p className="text-sm leading-6 text-slate-400">
                 The reasons behind the plan appear here, with the past games they come from.
               </p>
             </Panel>
-            <Panel aside={<span className={GOLD_LABEL}>After the draft</span>} title="Post-draft critique">
-              <p className="text-sm leading-6 text-slate-400">
-                Finish all picks to review your composition against the AI rival.
-              </p>
-            </Panel>
+            {/* The live draft will pass the finished draft here; until then the critique stays locked. */}
+            <CritiquePanel request={null} />
           </div>
           <CoachPanel />
         </div>
@@ -181,29 +254,6 @@ function LaningPanel() {
         ))}
       </ul>
       <p className="mt-3 text-sm leading-6 text-slate-400">Each role&apos;s position appears on the map.</p>
-    </Panel>
-  );
-}
-
-function TendenciesPanel() {
-  return (
-    <Panel title="Opponent tendencies">
-      <p className="mb-3 text-sm text-teal-300">Comfort-pick usage by game</p>
-      <ConfidenceBadge sampleSize={0} tier="insufficient_data" />
-      <ol className="mt-6 grid grid-cols-5 gap-2 sm:gap-3">
-        {GAME_NUMBERS.map((game) => (
-          <li className="text-center text-xs text-slate-300" key={game}>
-            <div
-              aria-hidden="true"
-              className="mb-2 flex h-40 items-end justify-center rounded-sm border border-dashed border-[#785A28] pb-2 text-slate-400"
-            >
-              –
-            </div>
-            <span className="sr-only">No data for </span>Game {game}
-          </li>
-        ))}
-      </ol>
-      <p className="mt-4 text-sm leading-6 text-slate-400">The opponent&apos;s habits in each game appear here.</p>
     </Panel>
   );
 }
