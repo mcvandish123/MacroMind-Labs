@@ -168,4 +168,14 @@
 - **Changed:** Nothing in Junie's code was edited by hand. The IGL is saved inside the existing draft data, so no store, router or SQL change was needed.
 - **Result:** 169 backend tests and ruff pass. Drafts saved before this change still load. The Planner screen does not send or load the IGL yet.
 - **Time saved:** Not measured
-- **PR:** Pending (feature/planner-save-igl)
+- **PR:** [#28](https://github.com/mcvandish123/MacroMind-Labs/pull/28)
+
+### 2026-12-27 · Alexzander Rojan Payot · Series Planner champion KDA and opponent first picks
+
+- **Tool:** Junie in PyCharm for the code and tests. Claude Code in the PyCharm terminal for the Figma comparison, plan, query and review.
+- **Asked:** Add the two backend numbers the Figma shows and the API did not have: KDA for each champion of a player, and the champion a team opens its drafts with.
+- **Produced:** `kda` on each champion in `GET /teams/{team_id}/pools`, and a new `GET /teams/{team_id}/first-picks` for the team's latest 20 valid games, with its sample size and confidence tier.
+- **Changed:** Nothing in Junie's code was edited by hand. First picks are a separate endpoint so the AI Coach, which also reads the pools, does not get slower. No SQL file changed.
+- **Result:** 254 backend tests and ruff pass. Read-only checks against the real data matched a separate calculation: 499 champion KDAs and the first picks of 9 teams through the API, and the first-pick query for all 44 teams. The Planner screen does not show either number yet.
+- **Time saved:** Not measured
+- **PR:** Pending (feature/planner-champion-stats)

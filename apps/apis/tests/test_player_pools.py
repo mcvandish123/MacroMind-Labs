@@ -6,7 +6,12 @@ from fastapi.testclient import TestClient
 
 from api.main import app
 from api.routers.teams import get_player_pools_provider
-from api.services.player_pools import TEAMS_SQL, PlayerPoolsProvider, build_team_pools
+from api.services.player_pools import (
+    FIRST_PICKS_SQL,
+    TEAMS_SQL,
+    PlayerPoolsProvider,
+    build_team_pools,
+)
 
 # Synthetic players and champions only.
 LINEUP = [
@@ -67,13 +72,16 @@ def _row(
 
 
 class _StubProvider(PlayerPoolsProvider):
-    def __init__(self, rows: list[dict]):
+    def __init__(self, rows: list[dict], first_picks_rows: list[dict] | None = None):
         super().__init__("unused")
         self.rows = rows
+        self.first_picks_rows = first_picks_rows or []
 
     def _query(self, sql, params=None):
         if sql == TEAMS_SQL:
             return [{"team_id": "1", "name": "Alpha"}]
+        if sql == FIRST_PICKS_SQL:
+            return self.first_picks_rows if params == {"team_id": "1"} else []
         return self.rows if params == {"team_id": "1"} else []
 
 
@@ -144,6 +152,10 @@ def test_kda_and_kill_participation_use_totals_across_champions() -> None:
     player = build_team_pools("1", rows).players[0]
 
     assert player.kda == 1.73
+    assert [(champion.champion_id, champion.kda) for champion in player.champions] == [
+        ("c1", 1.0),
+        ("c2", 9.0),
+    ]
     assert player.kill_participation == 0.633
 
 
@@ -153,6 +165,7 @@ def test_kda_uses_one_as_the_minimum_death_denominator() -> None:
     ).players[0]
 
     assert player.kda == 5.0
+    assert player.champions[0].kda == 5.0
 
 
 def test_kill_participation_is_none_when_team_has_no_kills() -> None:
@@ -238,6 +251,39 @@ def test_endpoints_return_teams_and_pools(client: TestClient) -> None:
     assert client.get("/teams/unknown/pools").status_code == 404
 
 
+def test_first_picks_endpoint_returns_order_games_and_confidence(client: TestClient) -> None:
+    first_picks_rows = [
+        {"team_name": "Alpha", "champion_id": "c2", "champion_name": "C2", "games": 15},
+        {"team_name": "Alpha", "champion_id": "c1", "champion_name": "C1", "games": 9},
+    ]
+    app.dependency_overrides[get_player_pools_provider] = lambda: _StubProvider(
+        [], first_picks_rows
+    )
+
+    response = client.get("/teams/1/first-picks")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "team_id": "1",
+        "name": "Alpha",
+        "games": 24,
+        "confidence": "medium",
+        "champions": [
+            {"champion_id": "c2", "name": "C2", "games": 15},
+            {"champion_id": "c1", "name": "C1", "games": 9},
+        ],
+    }
+
+
+def test_first_picks_endpoint_returns_404_for_unknown_team(client: TestClient) -> None:
+    app.dependency_overrides[get_player_pools_provider] = lambda: _StubProvider([])
+
+    response = client.get("/teams/unknown/first-picks")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "No GRID drafts found for this team"
+
+
 def test_endpoints_report_a_missing_database(client: TestClient) -> None:
     app.dependency_overrides[get_player_pools_provider] = lambda: PlayerPoolsProvider(
         None
@@ -245,3 +291,4 @@ def test_endpoints_report_a_missing_database(client: TestClient) -> None:
 
     assert client.get("/teams").status_code == 503
     assert client.get("/teams/1/pools").status_code == 503
+    assert client.get("/teams/1/first-picks").status_code == 503
