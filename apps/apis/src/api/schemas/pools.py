@@ -16,6 +16,7 @@ class ChampionRecord(BaseModel):
     games: int
     wins: int
     last_played: date
+    kda: float | None = None
 
 
 class PlayerPool(BaseModel):
@@ -40,3 +41,19 @@ class TeamPools(BaseModel):
     name: str
     lineup_date: date
     players: list[PlayerPool]
+
+
+class FirstPick(BaseModel):
+    champion_id: str
+    name: str
+    games: int
+
+
+class TeamFirstPicks(BaseModel):
+    """The team's own first pick in each of its latest 20 valid games, on either side."""
+
+    team_id: str
+    name: str
+    games: int
+    confidence: ScoutingConfidenceTier
+    champions: list[FirstPick]

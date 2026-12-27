@@ -1,6 +1,13 @@
 from typing import Any
 
-from api.schemas.pools import ChampionRecord, GridTeam, PlayerPool, TeamPools
+from api.schemas.pools import (
+    ChampionRecord,
+    FirstPick,
+    GridTeam,
+    PlayerPool,
+    TeamFirstPicks,
+    TeamPools,
+)
 from api.services.grid_database import GridDatabase
 from api.services.scouting_stats import ScoutingStatsService
 
@@ -13,6 +20,24 @@ where exists (
     select 1 from grid.games g where g.valid and t.team_id in (g.blue_team_id, g.red_team_id)
 )
 order by lower(name), team_id
+"""
+
+FIRST_PICKS_SQL = """
+with first_picks as (
+    select distinct on (d.game_id) d.game_id, d.champion_id, g.started_at
+    from grid.draft_actions d
+    join grid.games g on g.game_id = d.game_id
+    where g.valid and g.started_at is not null and d.action = 'pick' and d.team_id = %(team_id)s
+    order by d.game_id, d.seq
+), recent as (
+    select * from first_picks order by started_at desc, game_id limit 20
+)
+select t.name as team_name, c.champion_id, c.name as champion_name, count(*) as games
+from recent
+join grid.champions c on c.champion_id = recent.champion_id
+join grid.teams t on t.team_id = %(team_id)s
+group by t.name, c.champion_id, c.name
+order by games desc, max(recent.started_at) desc, c.name
 """
 
 POOLS_SQL = """
@@ -85,6 +110,30 @@ class PlayerPoolsProvider(GridDatabase):
         rows = self._query(POOLS_SQL, {"team_id": team_id})
         return build_team_pools(team_id, rows) if rows else None
 
+    def get_first_picks(self, team_id: str) -> TeamFirstPicks | None:
+        rows = self._query(FIRST_PICKS_SQL, {"team_id": team_id})
+        if not rows:
+            return None
+        games = sum(row["games"] for row in rows)
+        return TeamFirstPicks(
+            team_id=team_id,
+            name=rows[0]["team_name"],
+            games=games,
+            confidence=ScoutingStatsService._confidence(games).tier,
+            champions=[
+                FirstPick(
+                    champion_id=row["champion_id"],
+                    name=row["champion_name"],
+                    games=row["games"],
+                )
+                for row in rows
+            ],
+        )
+
+
+def _kda(kills: int, deaths: int, assists: int) -> float:
+    return round((kills + assists) / max(deaths, 1), 2)
+
 
 def build_team_pools(team_id: str, rows: list[dict[str, Any]]) -> TeamPools:
     """Group one row per (player, champion) into pools, players in role order."""
@@ -119,7 +168,7 @@ def build_team_pools(team_id: str, rows: list[dict[str, Any]]) -> TeamPools:
                 name=records[0]["player_name"],
                 role=records[0][role_key],
                 games=games,
-                kda=round((kills + assists) / max(deaths, 1), 2),
+                kda=_kda(kills, deaths, assists),
                 kill_participation=round((kills + assists) / team_kills, 3) if team_kills else None,
                 gold_per_minute=(
                     round(gold_earned_for_gpm * 60 / duration_seconds_for_gpm, 1)
@@ -145,6 +194,7 @@ def build_team_pools(team_id: str, rows: list[dict[str, Any]]) -> TeamPools:
                         games=record["games"],
                         wins=record["wins"],
                         last_played=record["last_played"],
+                        kda=_kda(record["kills"], record["deaths"], record["assists"]),
                     )
                     for record in records
                 ],
