@@ -1,6 +1,7 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from threading import Lock
 
 from api.schemas.scouting import (
     ChampionObservation,
@@ -72,10 +73,19 @@ class _TeamGame:
 class ScoutingStatsService:
     def __init__(self, provider: ScoutingDataProvider):
         self.provider = provider
+        self._full_load_lock = Lock()
+
+    def _load_all_series(self) -> tuple[list[str], list[ScoutingSeriesData]]:
+        with self._full_load_lock:
+            series_ids = self.provider.list_series_ids()
+            loaded = [self.provider.load_series(series_id) for series_id in series_ids]
+            return series_ids, loaded
+
+    def warm_up(self) -> None:
+        self._load_all_series()
 
     def get_teams(self) -> ScoutingTeamsResponse:
-        series_ids = self.provider.list_series_ids()
-        loaded = [self.provider.load_series(series_id) for series_id in series_ids]
+        series_ids, loaded = self._load_all_series()
         valid_series = [series for series in loaded if series.valid_session_count > 0]
         partial_series = sum(series.status == "partial" for series in loaded)
         unavailable_series = sum(series.status == "unavailable" for series in loaded)
@@ -144,8 +154,7 @@ class ScoutingStatsService:
     def _load_series_data(
         self,
     ) -> tuple[list[str], list[ScoutingSeriesData], list[ScoutingSeriesData], list[str]]:
-        series_ids = self.provider.list_series_ids()
-        loaded = [self.provider.load_series(series_id) for series_id in series_ids]
+        series_ids, loaded = self._load_all_series()
         valid_series = [series for series in loaded if series.valid_session_count > 0]
         warnings = list(dict.fromkeys(warning for series in loaded for warning in series.warnings))[:20]
         return series_ids, loaded, valid_series, warnings

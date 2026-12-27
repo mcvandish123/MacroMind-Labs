@@ -460,7 +460,7 @@ export default function ScoutReport({
               Filters apply to both comparison reports and to Fearless and Recent Changes. Score is each team’s own wins-losses before that game; unknown results are not guessed.
             </p>
             {filterError ? <p className="mt-2 text-xs text-[#F0A0A1]" role="alert">{filterError}</p> : null}
-            {teamsLoading ? <p className="mt-3 text-xs text-[#A09B8C]" role="status">Loading GRID team choices…</p> : null}
+            {teamsLoading ? <p className="mt-3 text-xs text-[#A09B8C]" role="status">Loading GRID data. The first load after a backend restart can take about 3 minutes.</p> : null}
             {teamsError ? <p className="mt-3 text-xs text-[#F0A0A1]" role="alert">{teamsError}</p> : null}
             {!teamsLoading && teamsResponse && teamsResponse.status !== "available" ? (
               <p className="mt-3 text-xs leading-5 text-[#C89B3C]" role="status">{directoryMessage(teamsResponse)}</p>
