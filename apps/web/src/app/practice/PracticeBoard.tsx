@@ -1,28 +1,31 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import NavBar from "@/components/NavBar";
 import { LaneIcon } from "@/features/champion-assets/ChampionArt";
-import { api } from "@/services/api";
+import { api, type PracticeGame, type PracticeSeries } from "@/services/api";
 
-import { DRAFT_ROLES } from "../series-planner/planner-state";
 import { MAP_IMAGE } from "../series-setup/map-projection";
 import CritiquePanel from "./CritiquePanel";
+import DraftPanel from "./DraftPanel";
 import LoadError from "./LoadError";
 import Panel from "./Panel";
+import { buildCritiqueRequest, PRACTICE_ROLES, sideOf, withRivalRoles, type DraftContext } from "./practice-state";
 import { seriesLabel } from "./practice-utils";
 import { EMPTY_BOX, FIELD_LABEL, GOLD_LABEL, SELECT, TEAL_LABEL } from "./styles";
 import TendenciesPanel from "./TendenciesPanel";
+import { useDraft } from "./use-draft";
 import { useLoad } from "./use-load";
 
-// The draft, strategy board, laning map and chat stay disabled until the changes that make them work.
+// The strategy board, laning map and chat stay disabled until the changes that make them work.
 const CARD_FILTERS = ["All cards", "Scenarios", "Lanes", "Items", "Analytics", "Docs"];
 const STRATEGY_CARDS = ["Bot lane strategy", "Item strategy"];
 const QUICK_PROMPTS = ["Show a safer bot lane option", "Plan around their jungle", "Explain this to my players"];
-// A stable function, so useLoad only runs again when its key changes.
+// Stable functions, so useLoad only runs again when its key changes.
 const loadSeries = () => api.getPracticeSeries();
+const loadCatalog = () => api.getChampions();
 
 export default function PracticeBoard() {
   const [seriesId, setSeriesId] = useState("");
@@ -34,9 +37,6 @@ export default function PracticeBoard() {
   const series = seriesList.data?.find((item) => item.series_id === seriesId) ?? null;
   // Start with the first game once the list has loaded.
   const game = games.data?.find((item) => item.game_id === gameId) ?? games.data?.[0] ?? null;
-
-  const rival = series ? (series.team_a.team_id === coachTeamId ? series.team_b : series.team_a) : null;
-  const tendencies = useLoad(rival?.team_id ?? null, api.getOpponentTendencies);
 
   function chooseSeries(id: string) {
     setSeriesId(id);
@@ -143,21 +143,13 @@ export default function PracticeBoard() {
         ) : null}
 
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_360px]">
-          <div className="min-w-0 space-y-6">
-            <DraftPanel />
-            <StrategyBoard />
-            <div className="grid gap-6 md:grid-cols-2">
-              <LaningPanel />
-              <TendenciesPanel tendencies={tendencies} />
-            </div>
-            <Panel title="Why this plan works">
-              <p className="text-sm leading-6 text-slate-400">
-                The reasons behind the plan appear here, with the past games they come from.
-              </p>
-            </Panel>
-            {/* The live draft will pass the finished draft here; until then the critique stays locked. */}
-            <CritiquePanel request={null} />
-          </div>
+          {/* A new match, team or game starts a new draft. */}
+          <PracticeSession
+            coachTeamId={coachTeamId}
+            game={game}
+            key={`${seriesId}:${coachTeamId}:${game?.game_id ?? ""}`}
+            series={series}
+          />
           <CoachPanel />
         </div>
       </div>
@@ -173,30 +165,87 @@ export default function PracticeBoard() {
   );
 }
 
-function DraftPanel() {
+/** One practice draft. The page gives it a new key when the match, team or game changes. */
+function PracticeSession({
+  coachTeamId,
+  game,
+  series,
+}: {
+  coachTeamId: string;
+  game: PracticeGame | null;
+  series: PracticeSeries | null;
+}) {
+  const rivalTeamId = series
+    ? series.team_a.team_id === coachTeamId
+      ? series.team_b.team_id
+      : series.team_a.team_id
+    : null;
+  // Later games need the earlier games' drafts, which the backend does not return yet.
+  const playable = game?.game_number === 1;
+  const catalog = useLoad(playable ? "champions" : null, loadCatalog);
+  const coachPools = useLoad(playable ? coachTeamId : null, api.getTeamPools);
+  const rivalPools = useLoad(playable ? rivalTeamId : null, api.getTeamPools);
+  const tendencies = useLoad(rivalTeamId, api.getOpponentTendencies);
+
+  const poolsLoading = coachPools.loading || rivalPools.loading;
+  const context = useMemo<DraftContext | null>(() => {
+    // Player pools only add suggestions and roles, so the draft can start without them.
+    if (!game || !playable || !series || !rivalTeamId || !catalog.data?.champions.length || poolsLoading) return null;
+    return {
+      coachSide: sideOf(game, coachTeamId),
+      coachTeamId,
+      rivalTeamId,
+      gameNumber: game.game_number,
+      bestOf: series.best_of,
+      coachPools: coachPools.data,
+      rivalPools: rivalPools.data,
+      catalog: catalog.data.champions,
+    };
+  }, [catalog.data, coachPools.data, coachTeamId, game, playable, poolsLoading, rivalPools.data, rivalTeamId, series]);
+
+  const draft = useDraft(context);
+  const moves = useMemo(() => (context ? withRivalRoles(draft.moves, context) : []), [context, draft.moves]);
+  const critiqueRequest = game && rivalTeamId ? buildCritiqueRequest(moves, game, coachTeamId, rivalTeamId) : null;
+
+  const notice = catalog.error ? (
+    <LoadError message={catalog.error} onRetry={catalog.retry} />
+  ) : (
+    <p className="text-sm text-slate-400" role="status">
+      {!game
+        ? "Choose a match to start drafting."
+        : !playable
+          ? "The AI rival can only draft Game 1 for now. Later games need the drafts of the games before them."
+          : catalog.loading || poolsLoading
+            ? "Loading champions and player data…"
+            : (catalog.data?.message ?? "The champion list is empty.")}
+    </p>
+  );
+
   return (
-    <Panel aside={<span className={TEAL_LABEL}>Not started</span>} title="Draft scenario">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <h3 className={`mb-2 ${TEAL_LABEL}`}>Your team</h3>
-          <p className={EMPTY_BOX}>No picks yet</p>
-        </div>
-        <div>
-          <h3 className={`mb-2 ${GOLD_LABEL}`}>Opponent · AI rival</h3>
-          <p className={EMPTY_BOX}>No picks yet</p>
-        </div>
+    <div className="min-w-0 space-y-6">
+      <DraftPanel
+        context={context}
+        error={draft.error}
+        moves={moves}
+        notice={notice}
+        onMovesChange={draft.setMoves}
+        onRetry={draft.retry}
+      />
+      <StrategyBoard />
+      <div className="grid gap-6 md:grid-cols-2">
+        <LaningPanel />
+        <TendenciesPanel tendencies={tendencies} />
       </div>
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-400">Suggested bans and picks appear here.</p>
-        <button
-          className="w-full rounded bg-teal-400 px-5 py-2.5 font-display text-sm font-bold text-[#04202a] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
-          disabled
-          type="button"
-        >
-          Lock champion
-        </button>
-      </div>
-    </Panel>
+      <Panel title="Why this plan works">
+        <p className="text-sm leading-6 text-slate-400">
+          The reasons behind the plan appear here, with the past games they come from.
+        </p>
+      </Panel>
+      <CritiquePanel
+        key={critiqueRequest ? JSON.stringify(critiqueRequest) : "unfinished"}
+        request={critiqueRequest}
+      />
+    </div>
   );
 }
 
@@ -246,7 +295,7 @@ function LaningPanel() {
         />
       </div>
       <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-slate-300">
-        {DRAFT_ROLES.map((role) => (
+        {PRACTICE_ROLES.map((role) => (
           <li className="flex items-center gap-1.5" key={role}>
             <LaneIcon role={role} />
             {role}

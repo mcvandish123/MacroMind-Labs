@@ -130,15 +130,15 @@
 - **Time saved:** ~
 - **PR:** [#32]
 
-### 2026-12-27 · Mark · AI Rival Coach: Practice page (#27, connected to the backend)
+### 2026-12-27 · Mark · AI Rival Coach: Practice page and Draft scenario (#27, #33)
 
 - **Tool:** Claude Code (Claude Opus 5.6) for the code and tests; Junie CLI checked the page-shell log entry against the files.
-- **Asked:** Build the `/practice` page from the Figma with the app's existing assets, then connect it to the AI Coach endpoints.
-- **Produced:** The page layout and menu link (#27). The match, team and game dropdowns and the tendencies chart load from the AI Coach endpoints, with loading, error and retry states. The critique panel is ready to call its endpoint.
-- **Changed:** Kept the app's minimap, icons and fonts instead of the Figma's. The live draft was left for a later PR to keep this one small, so the critique stays locked until then.
-- **Result:** Lint and 18 frontend tests pass; no backend changes. Checked in the browser against the real routes with made-up data, not yet with Supabase or GRID data. The production build still fails on three empty pages outside this work.
+- **Asked:** Build the `/practice` page from the Figma with the app's existing assets, then connect it to the AI Coach endpoints and the opponent draft engine.
+- **Produced:** The page layout and menu link (#27). The match, team and game dropdowns and the tendencies chart load from the AI Coach endpoints, with loading, error and retry states. The Draft scenario plays a full 20-turn draft: `POST /ai-coach/opponent-action` makes each rival pick and ban and gives its reasons. It has suggestions, undo and restart, and a finished draft unlocks the critique.
+- **Changed:** Kept the app's minimap, icons and fonts instead of the Figma's. The first draft version used simple rival rules in the browser; Arielle's engine replaced them. The page estimates each rival pick's role because the endpoint does not return one.
+- **Result:** Lint and 30 frontend tests pass; no backend changes. Checked in the browser against the real routes and engine with made-up data and a fake critique reply, not yet with Supabase, GRID data or Groq. Only Game 1 can be drafted, because no endpoint returns the drafts of earlier games. The production build still fails on three empty pages outside this work.
 - **Time saved:** ~
-- **PR:** [#27](https://github.com/mcvandish123/MacroMind-Labs/pull/27), second PR pending
+- **PR:** [#27](https://github.com/mcvandish123/MacroMind-Labs/pull/27), [#33](https://github.com/mcvandish123/MacroMind-Labs/pull/33), Draft scenario PR pending
 
 ### 2026-12-27 · Arielle · AI Rival Coach: Opponent draft engine (#34)
 
