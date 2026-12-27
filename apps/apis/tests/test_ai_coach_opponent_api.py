@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.main import app
+from api.routers import ai_coach
 from api.routers.ai_coach import get_draft_history_provider
 from api.services.ai_coach_opponent import build_history
 from api.services.grid_database import GridDatabaseError
@@ -75,6 +76,13 @@ def test_returns_the_engine_choice():
     assert response.json()["status"] == "limited"
 
 
+def test_unknown_user_grid_id_is_accepted():
+    response = client(StubProvider()).post(URL, json=body(user_grid_id="unknown-team"))
+
+    assert response.status_code == 200
+    assert response.json()["choice"]["champion_id"] == "c1"
+
+
 def test_database_failure_is_503():
     provider = StubProvider(GridDatabaseError("The database is unavailable."))
     assert client(provider).post(URL, json=body()).status_code == 503
@@ -87,3 +95,22 @@ def test_invalid_request_is_422(changes):
 
 def test_route_is_in_openapi():
     assert URL in client(StubProvider()).get("/openapi.json").json()["paths"]
+
+
+def test_draft_history_provider_dependency_returns_the_cached_instance(monkeypatch):
+    constructed = []
+
+    class FakeProvider:
+        def __init__(self, database_url):
+            constructed.append(database_url)
+
+    get_draft_history_provider.cache_clear()
+    monkeypatch.setattr(ai_coach, "DraftHistoryProvider", FakeProvider)
+    try:
+        first = get_draft_history_provider()
+        second = get_draft_history_provider()
+    finally:
+        get_draft_history_provider.cache_clear()
+
+    assert first is second
+    assert len(constructed) == 1

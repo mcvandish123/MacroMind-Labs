@@ -49,7 +49,7 @@ def make_history(count: int = 12) -> engine.History:
     return engine.build_history(games, actions, players, champions)
 
 
-def request(kind="pick", actions=(), completed=(), fearless=True, seed=1):
+def request(kind="pick", actions=(), completed=(), fearless=True, seed=1, user_grid_id="B"):
     return OpponentActionRequest(
         series=SeriesCreate(blue_team="A", red_team="B", best_of=5, fearless=fearless),
         completed_games=list(completed),
@@ -57,7 +57,7 @@ def request(kind="pick", actions=(), completed=(), fearless=True, seed=1):
         team_id="team_a",
         kind=kind,
         team_grid_id="A",
-        user_grid_id="B",
+        user_grid_id=user_grid_id,
         seed=seed,
     )
 
@@ -98,6 +98,16 @@ def test_ban_targets_the_users_players():
     assert any("Your" in reason for reason in response.choice.reasons)
 
 
+def test_unknown_user_grid_id_has_no_user_comfort_but_keeps_team_habits():
+    response = engine.choose_action(
+        request(kind="ban", user_grid_id="unknown-team"), make_history()
+    )
+
+    assert response.status == "ok"
+    assert ids(response) == {"x0", "x1", "x2"}
+    assert all(not any("Your" in reason for reason in option.reasons) for option in response.options)
+
+
 def test_taken_champions_are_never_offered():
     actions = [action("ban", "team_b", "a0"), action("pick", "team_b", "a1")]
     assert not ids(engine.choose_action(request(actions=actions), make_history())) & {"a0", "a1"}
@@ -107,6 +117,41 @@ def test_filled_roles_are_not_picked_again():
     actions = [action("pick", "team_a", "a0"), action("pick", "team_a", "b1")]  # Top, Jungle
     ranked = ids(engine.choose_action(request(actions=actions), make_history()))
     assert ranked and ranked <= {"a2", "a3", "a4", "b2", "b3", "b4"}
+
+
+def test_second_phase_pick_and_ban_habits_are_used_after_three_actions():
+    history = make_history()
+    context = engine.build_context(history.games, "A", "B")
+
+    for kind, champion in (("pick", "a3"), ("ban", "x3")):
+        options = engine.rank(context, history.names, kind, set(), [], [], 3)
+        option = next(option for option in options if option.champion_id == champion)
+
+        assert any("second phase" in reason for reason in option.reasons)
+
+
+def test_explicit_role_reserves_that_role_for_the_current_pick():
+    actions = [action("pick", "team_a", "a0", role="Jungle")]
+
+    response = engine.choose_action(request(actions=actions), make_history())
+
+    assert "a1" not in ids(response)
+    assert ids(response) & {"a2", "a3", "a4"}
+
+
+def test_off_meta_picks_with_no_valid_lineup_do_not_restrict_options():
+    history = make_history()
+    history.names["extra_top"] = "Extra Top"
+    for game in history.games:
+        game.players.append(("A", "A-Top", "Top", "extra_top"))
+    actions = [
+        action("pick", "team_a", "a0"),
+        action("pick", "team_a", "extra_top"),
+    ]
+
+    response = engine.choose_action(request(actions=actions), history)
+
+    assert "a1" in ids(response)
 
 
 def test_fearless_locks_apply_only_when_enabled():
