@@ -1,4 +1,5 @@
 import logging
+from functools import lru_cache
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -13,8 +14,13 @@ from api.schemas.ai_coach import (
     PracticeGame,
     PracticeSeries,
 )
+from api.schemas.ai_coach_opponent import (
+    OpponentActionRequest,
+    OpponentActionResponse,
+)
 from api.services.ai_coach_critique import critique_draft
 from api.services.ai_coach_matches import AiCoachMatchesProvider
+from api.services.ai_coach_opponent import DraftHistoryProvider, choose_action
 from api.services.ai_coach_tendencies import get_opponent_tendencies
 from api.services.grid_database import GridDatabaseError
 from api.services.player_pools import PlayerPoolsProvider
@@ -28,9 +34,16 @@ def get_matches_provider() -> AiCoachMatchesProvider:
     return AiCoachMatchesProvider(settings.database_url)
 
 
+@lru_cache(maxsize=1)
+def get_draft_history_provider() -> DraftHistoryProvider:
+    # One shared instance, so the history is loaded once and then reused.
+    return DraftHistoryProvider(settings.database_url)
+
+
 ScoutingService = Annotated[ScoutingStatsService, Depends(get_scouting_stats_service)]
 PoolsProvider = Annotated[PlayerPoolsProvider, Depends(get_player_pools_provider)]
 MatchesProvider = Annotated[AiCoachMatchesProvider, Depends(get_matches_provider)]
+HistoryProvider = Annotated[DraftHistoryProvider, Depends(get_draft_history_provider)]
 
 TeamIdQuery = Annotated[str, Query(min_length=1, max_length=128, pattern=r".*\S.*")]
 
@@ -51,6 +64,18 @@ def post_critique(
 ) -> CritiqueResult:
     """Critique a finished practice draft. Every point cites facts from GRID data."""
     return critique_draft(request, pools, scouting)
+
+
+@router.post("/opponent-action", response_model=OpponentActionResponse)
+def post_opponent_action(
+    request: OpponentActionRequest, provider: HistoryProvider
+) -> OpponentActionResponse:
+    """The practice opponent's next pick or ban, with the numbers behind it."""
+    try:
+        history = provider.load()
+    except GridDatabaseError as error:
+        raise _database_unavailable(error) from error
+    return choose_action(request, history)
 
 
 @router.get("/series", response_model=list[PracticeSeries])
