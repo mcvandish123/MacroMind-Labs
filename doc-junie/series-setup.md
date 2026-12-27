@@ -71,3 +71,12 @@
 - **Result:** 197 backend tests and ruff pass; ESLint and the TypeScript check are clean. Every tool was clicked through in the browser against an in-memory API with made-up data (overlay team data was faked in the page), with no console errors. Benjamin ran the updated SQL on Supabase, and a read-only check found the new tables and columns there.
 - **Time saved:** Not measured
 - **PR:** Not opened yet (design/series-setup)
+
+### 2026-12-27 · Lucas Brandon Santos · Shared Prep Day navigation
+- **Tool:** Junie in PyCharm.
+- **Asked:** Make every page use the Scout Report navigation: Home, Prep Day and AI Rival Coach at the top, with Series Setup, Series Planner and Scout Report as tabs under Prep Day.
+- **Produced:** Shared `apps/web/src/components/PrepDayTabs.tsx`, which highlights the current tab and keeps `?seriesId=` on its links. The old `features/scouting/components/PrepDayTabs.tsx` path re-exports it.
+- **Changed:** `apps/web/src/components/NavBar.tsx` now shows Home / Prep Day / AI Rival Coach by default, with an optional `seriesId` for the Prep Day link. The `hrefs` and `links` props still work. `SeriesSetupBoard.tsx`, `PlannerBoard.tsx` and `ScoutReport.tsx` show the Prep Day tabs.
+- **Result:** `npm run lint` and `git diff --check` passed. The build compiled, then failed type checking only in the existing empty `planner`, `series/new` and `stage` routes.
+- **Time saved:** Not measured
+- **PR:** Pending (feat/series-planner-figma-redesign)
