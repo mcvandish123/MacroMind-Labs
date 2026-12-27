@@ -18,7 +18,8 @@ export function seriesLabel(series: PracticeSeries): string {
 export function errorMessage(error: unknown): string {
   const text = error instanceof Error ? error.message : "";
   const match = /^API (\d+): ([\s\S]*)$/.exec(text);
-  if (!match) return "The MacroMind server could not be reached.";
+  // fetch reports a failed connection as a TypeError; anything else already has a readable message.
+  if (!match) return text && !(error instanceof TypeError) ? text : "The MacroMind server could not be reached.";
   try {
     const detail = (JSON.parse(match[2]) as { detail?: unknown }).detail;
     if (typeof detail === "string") return detail;

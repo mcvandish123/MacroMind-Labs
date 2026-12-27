@@ -115,6 +115,28 @@ export type DraftAction = {
   player_id?: string | null;
 };
 
+/** Asks the practice opponent for its next pick or ban. */
+export type OpponentActionRequest = {
+  series: SeriesConfig;
+  completed_games: CompletedGame[];
+  draft: DraftState;
+  team_id: TeamId;
+  kind: DraftActionKind;
+  /** GRID team the opponent imitates. */
+  team_grid_id: string;
+  /** GRID team of the person practising. */
+  user_grid_id: string;
+};
+
+export type OpponentOption = { champion_id: string; name: string; score: number; reasons: string[] };
+
+export type OpponentActionResponse = {
+  status: "ok" | "limited" | "rejected";
+  choice: OpponentOption | null;
+  options: OpponentOption[];
+  message: string | null;
+};
+
 export type TeamSideAssignments = Record<TeamId, GameSide>;
 
 export type DraftState = {
@@ -464,6 +486,8 @@ export const api = {
     request<OpponentTendencies>(`/ai-coach/tendencies?${new URLSearchParams({ team_id: teamId }).toString()}`),
   critiqueDraft: (body: CritiqueRequest) =>
     request<CritiqueResult>("/ai-coach/critique", { method: "POST", body: JSON.stringify(body) }),
+  getOpponentAction: (body: OpponentActionRequest) =>
+    request<OpponentActionResponse>("/ai-coach/opponent-action", { method: "POST", body: JSON.stringify(body) }),
   validatePlannerAction: (body: ActionValidationRequest) =>
     request<ActionValidationResult>("/planner/validate-action", {
       method: "POST",

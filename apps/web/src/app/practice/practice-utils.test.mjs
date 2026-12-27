@@ -13,5 +13,6 @@ test("labels and errors are readable", () => {
   assert.equal(seriesLabel({ team_a: a, team_b: b, event: "Test Cup", best_of: null, scheduled_start: null }), "Alpha vs Beta · Test Cup");
   assert.equal(errorMessage(new Error('API 503: {"detail":"DATABASE_URL is not set."}')), "DATABASE_URL is not set.");
   assert.equal(errorMessage(new Error("API 500: Internal Server Error")), "The server returned an error (500).");
+  assert.equal(errorMessage(new Error("No legal champion was found.")), "No legal champion was found.");
   assert.equal(errorMessage(new TypeError("Failed to fetch")), "The MacroMind server could not be reached.");
 });
