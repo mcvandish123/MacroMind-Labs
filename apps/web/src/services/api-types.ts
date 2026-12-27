@@ -189,3 +189,84 @@ export type ScoutingSituations = {
   warnings: string[];
   methodology: string[];
 };
+
+// --- AI Rival Coach ---
+
+export type PracticeTeam = { team_id: string; name: string };
+
+/** One series in the "Match to practice" dropdown. */
+export type PracticeSeries = {
+  series_id: string;
+  event: string;
+  stage: string | null;
+  scheduled_start: string | null;
+  best_of: number | null;
+  team_a: PracticeTeam;
+  team_b: PracticeTeam;
+  games_played: number;
+};
+
+export type PracticeGame = {
+  game_id: string;
+  game_number: number;
+  blue: PracticeTeam | null;
+  red: PracticeTeam | null;
+  winner_team_id: string | null;
+  started_at: string | null;
+};
+
+export type ComfortPick = {
+  champion_id: string;
+  champion_name: string | null;
+  games: number;
+  role: string | null;
+  player_name: string | null;
+};
+
+/** One bar of the tendencies chart; `usage` is a share from 0 to 1. */
+export type GameNumberUsage = {
+  game_number: number;
+  usage: number | null;
+  comfort_picks_used: number;
+  total_picks: number;
+  sample_size: number;
+  confidence: ScoutingConfidenceTier;
+};
+
+export type OpponentTendencies = {
+  status: "ok" | "insufficient_data" | "unavailable";
+  team_id: string;
+  team_name: string | null;
+  comfort_picks: ComfortPick[];
+  comfort_source: "player_pools" | "team_picks";
+  by_game: GameNumberUsage[];
+  sample_size: number;
+  confidence: ScoutingConfidenceTier;
+  insight: string | null;
+  message: string | null;
+};
+
+export type CritiqueRole = "Top" | "Jungle" | "Mid" | "Bot" | "Support";
+export type CritiquePick = { champion_id: string; role: CritiqueRole };
+
+export type CritiqueRequest = {
+  game_id: string;
+  game_number: number;
+  coach_team_id: string;
+  opponent_team_id: string;
+  coach_picks: CritiquePick[];
+  coach_bans: string[];
+  opponent_picks: CritiquePick[];
+  opponent_bans: string[];
+  fearless_locked: string[];
+};
+
+export type CritiqueItem = { point: string; evidence: string[]; confidence: ScoutingConfidenceTier };
+
+export type CritiqueResult = {
+  status: "ok" | "insufficient_data" | "unavailable";
+  strengths: CritiqueItem[];
+  problems: CritiqueItem[];
+  takeaway: string | null;
+  message: string | null;
+};

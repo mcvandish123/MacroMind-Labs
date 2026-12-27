@@ -90,26 +90,6 @@
 - **Time saved:** ~
 - **PR:** #25
 
-### 2026-12-24 · Mark · AI Rival Coach: Page shell
-
-- **Tool:** Claude Code (Claude Opus 5.6)
-- **Asked:** Build the page layout from the Figma frame, reusing the app's existing assets instead of adding new ones. Layout only, no working controls.
-- **Produced:** The `/practice` page (`page.tsx`, `PracticeBoard.tsx`, `Panel.tsx`) with the draft, strategy board, laning map, tendencies, critique and chat sections, plus an "AI Rival Coach" menu link.
-- **Changed:** Left out the Figma's icons, Lato font and textured minimap to stay with assets already in the app.
-- **Result:** Lint and the 10 frontend tests pass; checked at desktop and phone width. The production build still fails because of three empty pages outside this change.
-- **Time saved:** ~
-- **PR:** ~
-
-### 2026-12-24 · Junie · AI Rival Coach: Documentation update
-
-- **Tool:** Junie CLI
-- **Asked:** Check the approved page-shell entry against its listed files and add it to the AI Rival Coach documentation.
-- **Produced:** Added the approved page-shell entry and reviewed `page.tsx`, `PracticeBoard.tsx`, `Panel.tsx` and `NavBar.tsx` against its description.
-- **Changed:** Documentation only; no code changed. The listed files match the logged work.
-- **Result:** The three unrelated pages named in the entry (`planner/page.tsx`, `series/new/page.tsx` and `stage/page.tsx`) are empty. I did not rerun lint, frontend tests or the production build.
-- **Time saved:** ~
-- **PR:** ~
-
 ### 2026-12-24 · Arielle · AI Rival Coach: Tendencies endpoint (#29)
 
 - **Tool:** Claude (claude.ai chat, Claude Opus 5.5)
@@ -189,3 +169,13 @@
 - **Result:** 20 tendencies tests; 244 in the full suite.
 - **Time saved:** ~
 - **PR:** [#32]
+
+### 2026-12-27 · Mark · AI Rival Coach: Practice page (#27, connected to the backend)
+
+- **Tool:** Claude Code (Claude Opus 5.6) for the code and tests; Junie CLI checked the page-shell log entry against the files.
+- **Asked:** Build the `/practice` page from the Figma with the app's existing assets, then connect it to the AI Coach endpoints.
+- **Produced:** The page layout and menu link (#27). The match, team and game dropdowns and the tendencies chart load from the AI Coach endpoints, with loading, error and retry states. The critique panel is ready to call its endpoint.
+- **Changed:** Kept the app's minimap, icons and fonts instead of the Figma's. The live draft was left for a later PR to keep this one small, so the critique stays locked until then.
+- **Result:** Lint and 18 frontend tests pass; no backend changes. Checked in the browser against the real routes with made-up data, not yet with Supabase or GRID data. The production build still fails on three empty pages outside this work.
+- **Time saved:** ~
+- **PR:** [#27](https://github.com/mcvandish123/MacroMind-Labs/pull/27), second PR pending

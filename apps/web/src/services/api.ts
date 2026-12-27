@@ -1,4 +1,9 @@
 import type {
+  CritiqueRequest,
+  CritiqueResult,
+  OpponentTendencies,
+  PracticeGame,
+  PracticeSeries,
   ScoutingConfidence,
   ScoutingConfidenceTier,
   ScoutingMatchup,
@@ -11,10 +16,21 @@ import type {
 
 export type {
   ChampionObservation,
+  ComfortPick,
+  CritiqueItem,
+  CritiquePick,
+  CritiqueRequest,
+  CritiqueResult,
+  CritiqueRole,
   FearlessFallbackAnalysis,
+  GameNumberUsage,
   HeadToHead,
   MatchupTeamInsights,
   MatchupTeamSlice,
+  OpponentTendencies,
+  PracticeGame,
+  PracticeSeries,
+  PracticeTeam,
   RecentChanges,
   RecentChampionChange,
   RecentChangesStatus,
@@ -440,6 +456,14 @@ export const api = {
   getChampions: () => request<ChampionCatalogResponse>("/champions"),
   getGridTeams: () => request<GridTeam[]>("/teams"),
   getTeamPools: (teamId: string) => request<TeamPools>(`/teams/${encodeURIComponent(teamId)}/pools`),
+  // AI Rival Coach
+  getPracticeSeries: () => request<PracticeSeries[]>("/ai-coach/series"),
+  getPracticeGames: (seriesId: string) =>
+    request<PracticeGame[]>(`/ai-coach/series/${encodeURIComponent(seriesId)}/games`),
+  getOpponentTendencies: (teamId: string) =>
+    request<OpponentTendencies>(`/ai-coach/tendencies?${new URLSearchParams({ team_id: teamId }).toString()}`),
+  critiqueDraft: (body: CritiqueRequest) =>
+    request<CritiqueResult>("/ai-coach/critique", { method: "POST", body: JSON.stringify(body) }),
   validatePlannerAction: (body: ActionValidationRequest) =>
     request<ActionValidationResult>("/planner/validate-action", {
       method: "POST",
