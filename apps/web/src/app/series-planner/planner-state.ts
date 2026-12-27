@@ -130,6 +130,30 @@ export function getRolePick(draft: DraftState, teamId: TeamId, role: DraftRole):
   );
 }
 
+export function getFearlessLockedChampions(completedGames: CompletedGame[]): string[] {
+  return [
+    ...new Set(
+      completedGames.flatMap((game) =>
+        game.actions
+          .filter((action) => action.kind === "pick")
+          .map((action) => action.champion_id),
+      ),
+    ),
+  ];
+}
+
+export function getOverflowCount(totalCount: number, previewCount: number): number {
+  return Math.max(0, Math.trunc(totalCount) - Math.max(0, Math.trunc(previewCount)));
+}
+
+/** Observed win rate across the champion games in this GRID player sample. */
+export function getObservedWinRate(player: PlayerPool): number | null {
+  const games = player.champions.reduce((total, champion) => total + champion.games, 0);
+  if (games <= 0) return null;
+  const wins = player.champions.reduce((total, champion) => total + champion.wins, 0);
+  return wins / games;
+}
+
 /** Series team names are typed by hand: "Cloud9" should find GRID's "Cloud9 Kia", but only if nothing else fits. */
 export function matchGridTeam(
   name: string,

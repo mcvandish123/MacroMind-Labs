@@ -3,10 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import NavBar from "@/components/NavBar";
+import PrepDayTabs from "@/components/PrepDayTabs";
 
 import ChampionPicker from "./components/ChampionPicker";
-import ChampionPoolsPanel from "./components/ChampionPoolsPanel";
-import ScoutingInsightsPanel from "./components/ScoutingInsightsPanel";
+import ChampionPoolsPanel, { type ChampionPoolContext } from "./components/ChampionPoolsPanel";
+import ChampionGridDialog from "./components/ChampionGridDialog";
+import LiveInsightsPanel from "./components/LiveInsightsPanel";
+import PlayerProfileDialog from "./components/PlayerProfileDialog";
+import PlayerStatsPopover from "./components/PlayerStatsPopover";
 import { ChampionSquare, PlayerCard } from "@/features/champion-assets/ChampionArt";
 import {
   createEmptyDraft,
@@ -19,6 +23,9 @@ import {
   getTeamBans,
   getTeamBanCount,
   getTeamPickCount,
+  getFearlessLockedChampions,
+  getChampionAvailability,
+  getOverflowCount,
   isCurrentDraftActionResponse,
   matchGridTeam,
   restorePlannerSnapshot,
@@ -58,6 +65,11 @@ type SelectionTarget =
   | { kind: "pick"; teamId: TeamId; role: DraftRole }
   | { kind: "ban"; teamId: TeamId };
 
+type PlannerModalState =
+  | { kind: "profile"; teamId: TeamId; role: DraftRole }
+  | { kind: "fearless"; teamId: TeamId }
+  | { kind: "pool"; context: ChampionPoolContext };
+
 const TEAM_IDS: TeamId[] = ["team_a", "team_b"];
 const SCENARIO_LABELS: Record<ScenarioBranch, string> = {
   scenario_a: "Scenario A",
@@ -89,6 +101,9 @@ function TeamDraftPanel({
   actionPending,
   onPick,
   onBan,
+  onPlayerFocus,
+  onPlayerProfile,
+  onFearlessOverflow,
 }: {
   draft: DraftState;
   teamId: TeamId;
@@ -103,23 +118,17 @@ function TeamDraftPanel({
   actionPending: boolean;
   onPick: (teamId: TeamId, role: DraftRole) => void;
   onBan: (teamId: TeamId) => void;
+  onPlayerFocus: (teamId: TeamId, role: DraftRole, anchor: HTMLElement | null) => void;
+  onPlayerProfile: (teamId: TeamId, role: DraftRole, trigger: HTMLElement) => void;
+  onFearlessOverflow: (teamId: TeamId, trigger: HTMLElement) => void;
 }) {
   const bans = getTeamBans(draft, teamId);
   const picks = getTeamPickCount(draft, teamId);
   const bansRemaining = 5 - bans.length;
   const side = draft.team_sides?.[teamId];
   const nameOf = (championId: string) => championNames.get(championId) ?? championId;
-  const fearlessLocks = fearless
-    ? [
-        ...new Set(
-          completedGames.flatMap((game) =>
-            game.actions
-              .filter((action) => action.kind === "pick" && action.team_id === teamId)
-              .map((action) => action.champion_id),
-          ),
-        ),
-      ]
-    : [];
+  const fearlessLocks = fearless ? getFearlessLockedChampions(completedGames) : [];
+  const fearlessOverflow = getOverflowCount(fearlessLocks.length, FEARLESS_PREVIEW_SIZE);
 
   return (
     <section aria-label={`${teamName} draft`} className="min-w-0">
@@ -181,6 +190,8 @@ function TeamDraftPanel({
               key={role}
               onPick={() => onPick(teamId, role)}
               onToggleIgl={() => onToggleIgl(teamId, role)}
+              onOpenProfile={player ? (trigger) => onPlayerProfile(teamId, role, trigger) : undefined}
+              onPointerFocus={player ? (anchor) => onPlayerFocus(teamId, role, anchor) : undefined}
               playerName={player?.name ?? null}
               role={role}
             />
@@ -202,14 +213,20 @@ function TeamDraftPanel({
                   <ChampionSquare name={nameOf(championId)} size={40} state="locked" />
                 </li>
               ))}
-              {fearlessLocks.length > FEARLESS_PREVIEW_SIZE && (
-                <li
-                  className="flex h-[35px] w-10 items-center justify-center rounded-[3px] border border-slate-600 text-[11px] text-slate-300"
-                  title={fearlessLocks.slice(FEARLESS_PREVIEW_SIZE).map(nameOf).join(", ")}
-                >
-                  +{fearlessLocks.length - FEARLESS_PREVIEW_SIZE}
+              {fearlessOverflow > 0 ? (
+                <li>
+                  <button
+                    aria-haspopup="dialog"
+                    aria-label={`View ${fearlessOverflow} more ${teamName} Fearless locked champions`}
+                    className="flex h-[35px] min-w-10 items-center justify-center rounded-[3px] border border-[#785A28] px-1 text-[11px] text-[#C8AA6E] hover:border-[#C8AA6E] focus-visible:outline-2 focus-visible:outline-[#C8AA6E]"
+                    onClick={(event) => onFearlessOverflow(teamId, event.currentTarget)}
+                    title={fearlessLocks.slice(FEARLESS_PREVIEW_SIZE).map(nameOf).join(", ")}
+                    type="button"
+                  >
+                    +{fearlessOverflow}
+                  </button>
                 </li>
-              )}
+              ) : null}
             </ol>
           )}
         </div>
@@ -252,8 +269,40 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
   const draftSaveQueue = useRef<Promise<void>>(Promise.resolve());
   // In-game leader per team, chosen by the coach; kept for the whole series.
   const [iglRoles, setIglRoles] = useState<Record<TeamId, DraftRole | null>>({ team_a: null, team_b: null });
+  const [insightsOpen, setInsightsOpen] = useState(false);
+  const [hoveredPlayer, setHoveredPlayer] = useState<{ teamId: TeamId; role: DraftRole; anchor: HTMLElement } | null>(null);
+  const [activeModal, setActiveModal] = useState<PlannerModalState | null>(null);
+  const modalTriggerRef = useRef<HTMLElement | null>(null);
+  const hoverHideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toggleIgl = useCallback((teamId: TeamId, role: DraftRole) => {
     setIglRoles((previous) => ({ ...previous, [teamId]: previous[teamId] === role ? null : role }));
+  }, []);
+  const handlePlayerFocus = useCallback((teamId: TeamId, role: DraftRole, anchor: HTMLElement | null) => {
+    if (hoverHideTimer.current) clearTimeout(hoverHideTimer.current);
+    if (anchor) {
+      setHoveredPlayer({ teamId, role, anchor });
+    } else {
+      hoverHideTimer.current = setTimeout(() => setHoveredPlayer(null), 140);
+    }
+  }, []);
+  const openPlayerProfile = useCallback((teamId: TeamId, role: DraftRole, trigger: HTMLElement) => {
+    if (hoverHideTimer.current) clearTimeout(hoverHideTimer.current);
+    setHoveredPlayer(null);
+    modalTriggerRef.current = trigger;
+    setActiveModal({ kind: "profile", teamId, role });
+  }, []);
+  const openFearlessModal = useCallback((teamId: TeamId, trigger: HTMLElement) => {
+    modalTriggerRef.current = trigger;
+    setHoveredPlayer(null);
+    setActiveModal({ kind: "fearless", teamId });
+  }, []);
+  const openPoolModal = useCallback((context: ChampionPoolContext, trigger: HTMLElement) => {
+    modalTriggerRef.current = trigger;
+    setHoveredPlayer(null);
+    setActiveModal({ kind: "pool", context });
+  }, []);
+  useEffect(() => () => {
+    if (hoverHideTimer.current) clearTimeout(hoverHideTimer.current);
   }, []);
   const handlePoolsChange = useCallback((teamId: TeamId, pools: TeamPools | null) => {
     setTeamPools((previous) => (previous[teamId] === pools ? previous : { ...previous, [teamId]: pools }));
@@ -377,6 +426,9 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
       setSeriesError(null);
       setSeriesLoading(true);
       setFeedback(null);
+      setInsightsOpen(false);
+      setActiveModal(null);
+      setHoveredPlayer(null);
       setSelectionTarget(null);
       setActiveBranch("main");
       setScenarioSnapshots(createEmptyScenarioSnapshots());
@@ -667,25 +719,57 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
       ? `Pick for ${selectionTarget.role}`
       : `Ban for ${selectionTarget.teamId === "team_a" ? teamAName : teamBName}`
     : "Select a champion";
+  const teamNames = { team_a: teamAName, team_b: teamBName };
+  const profileModal = activeModal?.kind === "profile" ? activeModal : null;
+  const profilePlayer = profileModal
+    ? teamPools[profileModal.teamId]?.players.find((player) => player.role === profileModal.role) ?? null
+    : null;
+  const profileChampion = profileModal
+    ? getRolePick(draft, profileModal.teamId, profileModal.role)
+    : undefined;
+  const fearlessModal = activeModal?.kind === "fearless" ? activeModal : null;
+  const fearlessModalItems = fearlessModal
+    ? getFearlessLockedChampions(activeCompletedGames).map((id) => ({
+        id,
+        name: championNames.get(id) ?? id,
+        state: "locked" as const,
+      }))
+    : [];
+  const poolModal = activeModal?.kind === "pool" ? activeModal : null;
+  const poolModalPlayer = poolModal
+    ? teamPools[poolModal.context.teamId]?.players.find(
+        (player) => player.role === poolModal.context.role && player.name === poolModal.context.playerName,
+      ) ?? null
+    : null;
+  const poolModalItems = poolModalPlayer && poolModal
+    ? poolModalPlayer.champions
+        .filter(({ name }) => !poolModal.context.query.trim() || name.toLocaleLowerCase().includes(poolModal.context.query.trim().toLocaleLowerCase()))
+        .map((champion) => {
+          const availability = getChampionAvailability(champion.champion_id, draft, activeCompletedGames, Boolean(series?.fearless));
+          return {
+            id: champion.champion_id,
+            name: champion.name,
+            state: availability === "fearless_locked" ? "locked" as const : availability,
+          };
+        })
+    : [];
+  const hoveredPlayerData = hoveredPlayer
+    ? teamPools[hoveredPlayer.teamId]?.players.find((player) => player.role === hoveredPlayer.role) ?? null
+    : null;
 
   return (
-    <main className="min-h-screen bg-[#050b15] text-slate-100">
-      <NavBar
-        current="series-planner"
-        hrefs={series ? { scouting: `/scouting?seriesId=${series.id}` } : undefined}
-      />
+    <main className="min-h-screen bg-[radial-gradient(ellipse_at_top,_#0c1e2b_0%,_#010A13_62%)] text-[#F0E6D2]">
+      <NavBar current="prep-day" seriesId={series?.id ?? null} />
 
-      <div className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6 lg:py-8">
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.35em] text-teal-300">Draft workspace</p>
-            <h1 className="mt-1 font-display text-2xl font-bold uppercase tracking-[0.12em] text-amber-100 sm:text-3xl">
+      <div className="mx-auto max-w-[1344px] px-4 pb-8 pt-5 sm:px-6 lg:px-8">
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+          <div className="min-w-0">
+            <h1 className="font-display text-[28px] font-bold uppercase leading-tight tracking-[0.12em] text-[#F0E6D2] sm:text-[32px]">
               Series Planner
             </h1>
+            <p className="mt-1 max-w-2xl text-xs leading-5 text-[#A09B8C]">{series ? `${teamAName} vs ${teamBName} · plan picks, bans, and alternate draft scenarios.` : "Draft workspace"}</p>
           </div>
-          <p className="max-w-xl text-xs leading-5 text-slate-400">
-            Main drafts and scenarios save to the shared series record after a short delay.
-          </p>
+          <PrepDayTabs current="series-planner" seriesId={series?.id ?? null} />
         </div>
 
         {!series ? (
@@ -756,7 +840,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
               </div>
             ) : null}
 
-            <section aria-label="Draft branch" className="mb-5 rounded-md border border-amber-300/40 bg-[#0a1428] px-5 py-4 shadow-lg shadow-black/20">
+            <section aria-label="Draft branch" className="mb-4 rounded-md border border-[#785A28] bg-[#091428] px-4 py-3 shadow-lg shadow-black/20 sm:px-5">
               <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
                 <div className="min-w-0">
                   <p className="font-display text-[11px] font-bold uppercase tracking-[0.18em] text-amber-300/90">
@@ -775,6 +859,36 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                     {score.team_a} <span className="text-slate-400">—</span> {score.team_b}
                   </p>
                 </div>
+                {activeBranch === "main" ? (
+                  !seriesFinished ? (
+                    <div className="flex flex-wrap items-end gap-2">
+                      <div>
+                        <p className="text-[10px] uppercase tracking-wide text-slate-400">Record G{draft.game_number} result</p>
+                        {!completeDraft ? (
+                          <p className="mt-1 text-[10px] text-slate-500">Complete the draft to record a result</p>
+                        ) : null}
+                      </div>
+                      <button
+                        className="rounded bg-teal-400 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#04202a] transition hover:bg-teal-300 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-amber-300"
+                        disabled={!completeDraft || actionPending || completionPending || seriesFinished}
+                        onClick={() => void completeCurrentGame("team_a")}
+                        type="button"
+                      >
+                        {completionPending ? "Recording…" : `${teamAName} wins`}
+                      </button>
+                      <button
+                        className="rounded bg-amber-300 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#211a08] transition hover:bg-amber-200 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-teal-300"
+                        disabled={!completeDraft || actionPending || completionPending || seriesFinished}
+                        onClick={() => void completeCurrentGame("team_b")}
+                        type="button"
+                      >
+                        {completionPending ? "Recording…" : `${teamBName} wins`}
+                      </button>
+                    </div>
+                  ) : null
+                ) : (
+                  <p className="text-[10px] text-slate-500">Scenario results aren&apos;t recorded.</p>
+                )}
                 <ol aria-label="Games in this series" className="flex flex-wrap gap-2">
                   {Array.from({ length: series.best_of }, (_, index) => {
                     const gameNumber = index + 1;
@@ -798,9 +912,9 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                     );
                   })}
                 </ol>
-                <div className="ml-auto flex flex-wrap items-center gap-3">
+                <div className="ml-auto flex flex-wrap items-center gap-2">
                   <button
-                    className="rounded-md bg-teal-400 px-7 py-3 font-display text-sm font-bold text-[#04202a] transition hover:bg-teal-300 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-amber-300"
+                    className="rounded-sm bg-teal-400 px-6 py-3 font-display text-xs font-bold uppercase tracking-wider text-[#04202a] transition hover:bg-teal-300 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-amber-300"
                     disabled={scenariosCreated}
                     onClick={cloneScenariosFromBoundary}
                     title={scenariosCreated ? "Scenarios have already been created for this series." : "Copy the main draft at the chosen point into Scenarios A–C."}
@@ -808,11 +922,24 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                   >
                     {scenariosCreated ? "Draft cloned" : "Clone draft"}
                   </button>
+                  <button
+                    aria-controls="live-insights-panel"
+                    aria-expanded={insightsOpen}
+                    aria-label={insightsOpen ? "Close Live Insights" : "Open Live Insights"}
+                    className={`flex h-10 w-10 items-center justify-center border transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8AA6E] ${insightsOpen ? "border-[#C8AA6E] bg-[#785A28] text-[#F0E6D2]" : "border-[#785A28] bg-[#010A13] text-[#C8AA6E] hover:bg-[#785A28]/40"}`}
+                    onClick={() => setInsightsOpen((open) => !open)}
+                    title="Toggle Live Insights"
+                    type="button"
+                  >
+                    <svg aria-hidden="true" className="h-4 w-4" fill="none" viewBox="0 0 24 24">
+                      <path d="M4 5.75h16v11H9l-5 3v-14Z" stroke="currentColor" strokeLinejoin="round" strokeWidth="1.7" />
+                    </svg>
+                  </button>
                 </div>
               </div>
             </section>
 
-            <div className="grid gap-5 xl:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]">
+            <div className="grid gap-3 lg:grid-cols-[290px_minmax(0,1fr)]">
               <ChampionPoolsPanel
                 bestOf={series.best_of}
                 catalogError={catalog.error}
@@ -827,22 +954,39 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                 gridTeamsError={gridTeamsError}
                 gridTeamIds={gridTeamIds}
                 onPoolsChange={handlePoolsChange}
+                onShowPool={openPoolModal}
                 teamAName={teamAName}
                 teamBName={teamBName}
               />
               {/* One-column layouts show the draft board above the pools; side by side on xl keeps the source order. */}
-              <section className="order-first min-w-0 rounded-xl border border-amber-300/40 bg-[#071321] p-4 shadow-xl shadow-black/20 sm:p-5 xl:order-none">
-                <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
+              <section className="relative order-first min-w-0 overflow-visible rounded-md border border-[#785A28] bg-[#091428] p-3 shadow-xl shadow-black/20 sm:p-4 lg:order-none">
+                <header className="mb-3 flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <p className="text-[10px] uppercase tracking-[0.3em] text-teal-300">
+                    <p className="text-[10px] uppercase tracking-[0.3em] text-[#C8AA6E]">
                       {activeBranch === "main" ? "Main draft" : SCENARIO_LABELS[activeBranch]}
                     </p>
-                    <h2 className="mt-1 font-display text-lg font-bold uppercase tracking-[0.1em] text-amber-100">
+                    <h2 className="mt-1 font-display text-base font-bold uppercase tracking-[0.1em] text-[#F0E6D2] sm:text-lg">
                       Game {draft.game_number} Draft Board
                     </h2>
-                    <p className="mt-1 text-xs text-slate-500">Select a role slot or team ban, then choose from verified catalog entries.</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <p className="text-[10px] text-[#A09B8C]">{draft.team_sides?.team_a ?? "Side not assigned"} side · {draft.actions.filter((action) => action.kind === "pick").length} picks / {draft.actions.filter((action) => action.kind === "ban").length} bans complete</p>
+                      <button
+                        className="rounded border border-slate-600 px-2 py-1 text-[9px] font-semibold uppercase tracking-wider text-slate-300 transition hover:border-rose-300 hover:text-rose-100 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-teal-300"
+                        disabled={draft.actions.length === 0 || actionPending || completionPending || (activeBranch === "main" && seriesFinished)}
+                        onClick={() => {
+                          commitDraft({ ...draftRef.current, actions: draftRef.current.actions.slice(0, -1) });
+                          setFeedback({ kind: "success", message: `Last ${activeBranch === "main" ? "main draft" : "scenario"} action undone.` });
+                        }}
+                        type="button"
+                      >
+                        ↶ Undo
+                      </button>
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    <span className="border border-[#785A28] px-2 py-1 text-[9px] uppercase tracking-wider text-teal-300">
+                      {activeBranch === "main" ? "Planning" : SCENARIO_LABELS[activeBranch]}
+                    </span>
                     <label className="text-[10px] uppercase tracking-wider text-slate-400" htmlFor="blue-side-team">
                       Blue-side team
                     </label>
@@ -863,7 +1007,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                   <div aria-label="Active draft branch" className="flex flex-wrap gap-2" role="group">
                     <button
                       aria-pressed={activeBranch === "main"}
-                      className="rounded border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-teal-300 aria-pressed:border-teal-300 aria-pressed:text-teal-200 focus-visible:outline-2 focus-visible:outline-teal-300"
+                      className="rounded-sm border border-[#785A28] px-2.5 py-1.5 text-[10px] font-semibold text-slate-200 hover:border-teal-300 aria-pressed:border-teal-300 aria-pressed:text-teal-200 focus-visible:outline-2 focus-visible:outline-teal-300"
                       onClick={() => activateBranch("main")}
                       type="button"
                     >
@@ -872,7 +1016,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                     {SCENARIO_BRANCHES.map((branch) => (
                       <button
                         aria-pressed={activeBranch === branch}
-                        className="rounded border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-amber-300 aria-pressed:border-amber-300 aria-pressed:text-amber-200 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-teal-300"
+                        className="rounded-sm border border-[#785A28] px-2.5 py-1.5 text-[10px] font-semibold text-slate-200 hover:border-amber-300 aria-pressed:border-amber-300 aria-pressed:text-amber-200 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-teal-300"
                         disabled={!scenariosCreated}
                         key={branch}
                         onClick={() => activateBranch(branch)}
@@ -928,7 +1072,10 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                     draft={draft}
                     fearless={series.fearless}
                     onBan={startBan}
+                    onFearlessOverflow={openFearlessModal}
                     onPick={startPick}
+                    onPlayerFocus={handlePlayerFocus}
+                    onPlayerProfile={openPlayerProfile}
                     iglRole={iglRoles.team_a}
                     onToggleIgl={toggleIgl}
                     players={teamPools.team_a}
@@ -959,7 +1106,10 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                     draft={draft}
                     fearless={series.fearless}
                     onBan={startBan}
+                    onFearlessOverflow={openFearlessModal}
                     onPick={startPick}
+                    onPlayerFocus={handlePlayerFocus}
+                    onPlayerProfile={openPlayerProfile}
                     iglRole={iglRoles.team_b}
                     onToggleIgl={toggleIgl}
                     players={teamPools.team_b}
@@ -988,114 +1138,22 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                   </p>
                 ) : null}
 
-                <footer className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4">
-                  <p className="text-xs text-slate-500">
-                    {draft.actions.filter((action) => action.kind === "pick").length}/10 picks
-                    <span className="px-2 text-slate-700">•</span>
-                    {draft.actions.filter((action) => action.kind === "ban").length}/10 bans
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      className="rounded border border-slate-600 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-slate-300 transition hover:border-rose-300 hover:text-rose-100 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-teal-300"
-                      disabled={draft.actions.length === 0 || actionPending || completionPending || (activeBranch === "main" && seriesFinished)}
-                      onClick={() => {
-                        commitDraft({ ...draftRef.current, actions: draftRef.current.actions.slice(0, -1) });
-                        setFeedback({ kind: "success", message: `Last ${activeBranch === "main" ? "main draft" : "scenario"} action undone.` });
-                      }}
-                      type="button"
-                    >
-                      Undo last action
-                    </button>
-                    {activeBranch === "main" ? (
-                      <>
-                        <button
-                          className="rounded bg-teal-400 px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#04202a] transition hover:bg-teal-300 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-amber-300"
-                          disabled={!completeDraft || actionPending || completionPending || seriesFinished}
-                          onClick={() => void completeCurrentGame("team_a")}
-                          type="button"
-                        >
-                          {completionPending ? "Recording…" : `${teamAName} wins`}
-                        </button>
-                        <button
-                          className="rounded bg-amber-300 px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#211a08] transition hover:bg-amber-200 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-teal-300"
-                          disabled={!completeDraft || actionPending || completionPending || seriesFinished}
-                          onClick={() => void completeCurrentGame("team_b")}
-                          type="button"
-                        >
-                          {completionPending ? "Recording…" : `${teamBName} wins`}
-                        </button>
-                      </>
-                    ) : (
-                      <p className="max-w-xs text-right text-[10px] text-slate-500">Scenario outcomes cannot be recorded as official game results.</p>
-                    )}
-                  </div>
-                </footer>
-                {activeBranch === "main" && !completeDraft && !seriesFinished ? (
-                  <p className="mt-2 text-right text-[10px] text-slate-500">Complete five bans and five picks per team to record a game.</p>
-                ) : null}
+                <LiveInsightsPanel
+                  bestOf={series.best_of}
+                  champions={champions}
+                  completedGames={activeCompletedGames}
+                  draft={draft}
+                  fearless={series.fearless}
+                  gridTeamIds={gridTeamIds}
+                  officialCompletedGames={completedGames}
+                  onClose={() => setInsightsOpen(false)}
+                  open={insightsOpen}
+                  scenarioSnapshots={scenarioSnapshots}
+                  seriesId={series.id}
+                  teamNames={teamNames}
+                  teamPools={teamPools}
+                />
               </section>
-
-              <aside className="grid gap-4 md:grid-cols-3 xl:col-span-2">
-                <section className="rounded-xl border border-slate-700 bg-[#091629] p-4">
-                  <h2 className="font-display text-xs font-bold uppercase tracking-[0.24em] text-amber-100">Series status</h2>
-                  <div className="mt-3 grid grid-cols-2 gap-2">
-                    <div className="rounded border border-slate-800 bg-[#050d19] p-3">
-                      <p className="text-[10px] uppercase text-slate-500">Completed games</p>
-                      <p className="mt-1 text-xl font-bold text-white">{completedGames.length}</p>
-                    </div>
-                    <div className="rounded border border-slate-800 bg-[#050d19] p-3">
-                      <p className="text-[10px] uppercase text-slate-500">Fearless locks</p>
-                      <p className="mt-1 text-xl font-bold text-white">
-                        {series.fearless
-                          ? new Set(completedGames.flatMap((game) => game.actions.filter((action) => action.kind === "pick").map((action) => action.champion_id))).size
-                          : 0}
-                      </p>
-                    </div>
-                  </div>
-                  <p className="mt-3 text-xs leading-5 text-slate-400">
-                    Locks are derived from completed-game picks only. {series.fearless ? "Both teams share the global lock set." : "Fearless is disabled for this series."}
-                  </p>
-                </section>
-
-                <div className="md:col-span-2">
-                  <ScoutingInsightsPanel
-                    champions={champions}
-                    completedGames={activeCompletedGames}
-                    draft={draft}
-                    fearless={series.fearless}
-                    gridTeamIds={gridTeamIds}
-                    seriesId={series.id}
-                    teamNames={{ team_a: teamAName, team_b: teamBName }}
-                  />
-                </div>
-
-                <section className="rounded-xl border border-slate-700 bg-[#091629] p-4">
-                  <h2 className="font-display text-xs font-bold uppercase tracking-[0.24em] text-amber-100">Previous games</h2>
-                  {completedGames.length === 0 ? (
-                    <p className="mt-3 text-xs text-slate-500">No completed games saved to this series draft.</p>
-                  ) : (
-                    <ol className="mt-3 space-y-2">
-                      {completedGames.map((game) => (
-                        <li className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2 text-xs" key={game.game_number}>
-                          <span className="text-slate-400">Game {game.game_number}</span>
-                          <span className="font-medium text-slate-100">{getTeamName(series, game.winner)}</span>
-                          <span className="text-teal-300">WIN</span>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                </section>
-
-                <section className="rounded-xl border border-slate-700 bg-[#091629] p-4">
-                  <h2 className="font-display text-xs font-bold uppercase tracking-[0.24em] text-amber-100">Data boundaries</h2>
-                  <ul className="mt-3 space-y-2 text-xs leading-5 text-slate-400">
-                    <li>GRID catalog entries are not guaranteed to cover every playable champion.</li>
-                    <li>Player pools list champions seen in GRID games for the latest lineup of each team; they are not complete pools.</li>
-                    <li>Scouting tendencies use the file-based GRID history and may be unavailable when those files or the scouting API are not configured.</li>
-                    <li>Confidence tiers describe complete-draft sample sizes; pick and ban rates include 95% Wilson intervals and are not win probabilities.</li>
-                  </ul>
-                </section>
-              </aside>
             </div>
           </>
         )}
@@ -1124,6 +1182,49 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
         open={selectionTarget !== null}
         title={pickerTitle}
       />
+      {hoveredPlayer && hoveredPlayerData && !activeModal ? (
+        <PlayerStatsPopover
+          anchor={hoveredPlayer.anchor}
+          onOpenProfile={() => openPlayerProfile(hoveredPlayer.teamId, hoveredPlayer.role, hoveredPlayer.anchor)}
+          onPointerEnter={() => handlePlayerFocus(hoveredPlayer.teamId, hoveredPlayer.role, hoveredPlayer.anchor)}
+          onPointerLeave={() => handlePlayerFocus(hoveredPlayer.teamId, hoveredPlayer.role, null)}
+          player={hoveredPlayerData}
+          role={hoveredPlayer.role}
+          teamName={teamNames[hoveredPlayer.teamId]}
+        />
+      ) : null}
+      {profileModal && profilePlayer ? (
+        <PlayerProfileDialog
+          championName={profileChampion ? championNames.get(profileChampion.champion_id) ?? profileChampion.champion_id : null}
+          igl={iglRoles[profileModal.teamId] === profileModal.role}
+          onClose={() => setActiveModal(null)}
+          open
+          player={profilePlayer}
+          returnFocusRef={modalTriggerRef}
+          role={profileModal.role}
+          teamName={teamNames[profileModal.teamId]}
+        />
+      ) : null}
+      {fearlessModal ? (
+        <ChampionGridDialog
+          items={fearlessModalItems}
+          onClose={() => setActiveModal(null)}
+          open
+          returnFocusRef={modalTriggerRef}
+          title="Fearless Lock"
+          titleId="fearless-lock-title"
+        />
+      ) : null}
+      {poolModal ? (
+        <ChampionGridDialog
+          items={poolModalItems}
+          onClose={() => setActiveModal(null)}
+          open
+          returnFocusRef={modalTriggerRef}
+          title={`${poolModal.context.teamName} · ${poolModal.context.role} Remaining Pool`}
+          titleId="remaining-pool-title"
+        />
+      ) : null}
     </main>
   );
 }

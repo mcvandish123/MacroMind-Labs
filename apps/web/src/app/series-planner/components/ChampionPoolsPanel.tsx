@@ -13,7 +13,9 @@ import type {
 } from "@/services/api";
 import { api } from "@/services/api";
 import { ChampionSquare, LaneIcon, type PoolTileState } from "@/features/champion-assets/ChampionArt";
-import { DRAFT_ROLES, getChampionAvailability, getPoolWarning, getRolePick } from "../planner-state";
+import { DRAFT_ROLES, getChampionAvailability, getOverflowCount, getPoolWarning, getRolePick } from "../planner-state";
+
+export type ChampionPoolContext = { teamId: TeamId; teamName: string; role: string; playerName: string; query: string };
 
 type ChampionPoolsPanelProps = {
   teamAName: string;
@@ -32,6 +34,7 @@ type ChampionPoolsPanelProps = {
   gridTeamIds: Record<TeamId, string | null>;
   /** Reports each team's loaded GRID lineup so the draft board can name players. */
   onPoolsChange?: (teamId: TeamId, pools: TeamPools | null) => void;
+  onShowPool?: (context: ChampionPoolContext, trigger: HTMLElement) => void;
 };
 
 type ChampionEntry = {
@@ -99,6 +102,7 @@ function TeamRolePool({
   gridTeamId,
   query,
   onPoolsChange,
+  onShowPool,
 }: {
   teamId: TeamId;
   teamName: string;
@@ -112,6 +116,7 @@ function TeamRolePool({
   gridTeamId: string | null;
   query: string;
   onPoolsChange?: (teamId: TeamId, pools: TeamPools | null) => void;
+  onShowPool?: (context: ChampionPoolContext, trigger: HTMLElement) => void;
 }) {
   const [expandedRoles, setExpandedRoles] = useState<Set<string>>(new Set());
   const [result, setResult] = useState<{ gridTeamId: string; pools: TeamPools | null } | null>(null);
@@ -169,7 +174,7 @@ function TeamRolePool({
             .sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state]);
           const showAll = expandedRoles.has(role);
           const visibleTiles = showAll ? tiles : tiles.slice(0, POOL_PREVIEW_SIZE);
-          const hiddenCount = tiles.length - visibleTiles.length;
+          const hiddenCount = getOverflowCount(tiles.length, visibleTiles.length);
           const warning = player && getPoolWarning(player, Boolean(pick), draft, completedGames, fearless, bestOf);
           const smallSample = player?.confidence === "insufficient_data" || player?.confidence === "low";
           return (
@@ -194,25 +199,30 @@ function TeamRolePool({
                   <ul aria-label={`${player.name} champion pool`} className="mt-1.5 flex flex-wrap gap-1.5">
                     {visibleTiles.map((tile) => (
                       <li key={tile.name} title={`${tile.name}: ${tile.games} GRID games`}>
-                        <ChampionSquare name={tile.name} showName size={58} state={tile.state} />
+                        <ChampionSquare name={tile.name} showName size={48} state={tile.state} />
                       </li>
                     ))}
                     {(hiddenCount > 0 || showAll) && tiles.length > POOL_PREVIEW_SIZE && (
                       <li>
                         <button
-                          aria-expanded={showAll}
-                          className="flex h-[58px] w-[58px] flex-col items-center justify-center rounded-[3px] border border-slate-600 text-[11px] leading-4 text-slate-200 hover:border-teal-300 focus-visible:outline-2 focus-visible:outline-teal-300"
-                          onClick={() =>
+                          aria-expanded={onShowPool ? undefined : showAll}
+                          aria-haspopup={onShowPool ? "dialog" : undefined}
+                          className="flex h-12 w-12 flex-col items-center justify-center rounded-[3px] border border-slate-600 text-[11px] leading-4 text-slate-200 hover:border-teal-300 focus-visible:outline-2 focus-visible:outline-teal-300"
+                          onClick={(event) => {
+                            if (onShowPool && player) {
+                              onShowPool({ teamId, teamName, role, playerName: player.name, query }, event.currentTarget);
+                              return;
+                            }
                             setExpandedRoles((previous) => {
                               const next = new Set(previous);
                               if (next.has(role)) next.delete(role);
                               else next.add(role);
                               return next;
-                            })
-                          }
+                            });
+                          }}
                           type="button"
                         >
-                          {showAll ? "less" : <>+{hiddenCount}<span className="text-[9px] text-slate-400">more</span></>}
+                          {onShowPool ? <>+{hiddenCount}<span className="text-[9px] text-slate-400">more</span></> : showAll ? "less" : <>+{hiddenCount}<span className="text-[9px] text-slate-400">more</span></>}
                         </button>
                       </li>
                     )}
@@ -255,6 +265,7 @@ export default function ChampionPoolsPanel({
   gridTeamsError,
   gridTeamIds,
   onPoolsChange,
+  onShowPool,
 }: ChampionPoolsPanelProps) {
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState(false);
@@ -278,8 +289,6 @@ export default function ChampionPoolsPanel({
         champion.id.toLocaleLowerCase().includes(searchTerm),
     );
   }, [entries, query]);
-  const previewEntries = filteredEntries.slice(0, 4);
-  const moreCount = filteredEntries.length - previewEntries.length;
   const championNames = useMemo(
     () => new Map(champions.map((champion) => [champion.id, champion.name])),
     [champions],
@@ -302,20 +311,35 @@ export default function ChampionPoolsPanel({
   }, [expanded]);
 
   return (
-    <section aria-labelledby="remaining-pools-title" className="min-w-0 rounded-xl border border-amber-300/35 bg-[#071321] p-3 shadow-lg shadow-black/20">
-      <header className="mb-3 pb-3">
-        <p className="text-[9px] font-semibold uppercase tracking-[0.28em] text-teal-300">Observed in GRID games</p>
-        <h2 className="mt-1 font-display text-sm font-bold uppercase tracking-wider text-amber-100" id="remaining-pools-title">Remaining pools</h2>
+    <section aria-labelledby="remaining-pools-title" className="min-w-0 rounded-md border border-[#785A28] bg-[#091428] p-3 shadow-lg shadow-black/20">
+      <header className="mb-3 pb-1">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[#F0E6D2]" id="remaining-pools-title">Remaining Pools</h2>
+          <button
+            aria-controls="expanded-pools-dialog"
+            aria-expanded={expanded}
+            aria-haspopup="dialog"
+            className="shrink-0 rounded border border-teal-300/40 px-2 py-1 text-[9px] font-semibold text-teal-100 transition hover:bg-teal-950/40 focus-visible:outline-2 focus-visible:outline-teal-300"
+            onClick={() => setExpanded(true)}
+            type="button"
+          >
+            All champions
+          </button>
+        </div>
+        <p className="mt-1 text-[9px] text-[#A09B8C]">Observed in GRID games · not a complete champion pool</p>
         <label className="sr-only" htmlFor="pool-champion-search">Search champions</label>
-        <input
-          autoComplete="off"
-          className="mt-3 w-full rounded border border-slate-600 bg-[#050d19] px-2.5 py-2 text-xs text-white outline-none placeholder:text-slate-500 focus:border-teal-300 focus:ring-2 focus:ring-teal-300/20"
-          id="pool-champion-search"
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search here"
-          type="search"
-          value={query}
-        />
+        <div className="mt-3 flex items-center gap-2 border border-[#785A28] bg-[#010A13] px-2">
+          <span aria-hidden="true" className="text-xs text-[#A09B8C]">⌕</span>
+          <input
+            autoComplete="off"
+            className="min-w-0 flex-1 bg-transparent py-2 text-xs text-white outline-none placeholder:text-slate-500 focus:ring-0"
+            id="pool-champion-search"
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search here"
+            type="search"
+            value={query}
+          />
+        </div>
       </header>
 
       <div className="space-y-2">
@@ -331,6 +355,7 @@ export default function ChampionPoolsPanel({
             gridTeamId={gridTeamIds[teamId]}
             key={`${teamId}-${teamName}`}
             onPoolsChange={onPoolsChange}
+            onShowPool={onShowPool}
             query={query}
             teamId={teamId}
             teamName={teamName}
@@ -338,45 +363,10 @@ export default function ChampionPoolsPanel({
         ))}
       </div>
 
-      <section aria-labelledby="observed-catalog-title" className="mt-3 rounded-lg border border-teal-300/25 bg-[#091629] p-2.5">
-        <h3 className="text-[10px] font-semibold uppercase tracking-wider text-teal-100" id="observed-catalog-title">GRID observed champions</h3>
-        <p className="mt-1 text-[9px] leading-4 text-slate-500">
-          Catalog availability is global; it is not a team or player pool.
-        </p>
-
-        {catalogLoading ? (
-          <p className="mt-2 text-[10px] text-slate-400" role="status">Loading verified GRID catalog…</p>
-        ) : catalogError ? (
-          <p className="mt-2 text-[10px] text-rose-200" role="alert">Catalog request failed: {catalogError}</p>
-        ) : catalogStatus === "unavailable" ? (
-          <p className="mt-2 text-[10px] leading-4 text-amber-100" role="status">{catalogMessage ?? "GRID catalog is unavailable."}</p>
-        ) : catalogStatus === "empty" || champions.length === 0 ? (
-          <p className="mt-2 text-[10px] leading-4 text-slate-400" role="status">No verified champion identities are available; this does not mean the playable pool is empty.</p>
-        ) : filteredEntries.length === 0 ? (
-          <p className="mt-2 text-[10px] text-slate-400" role="status">No observed champion matches that search.</p>
-        ) : (
-          <>
-            <p className="mt-2 text-[9px] text-slate-500" role="status">
-              {filteredEntries.length} matches · {counts.available} available · {counts.banned} banned · {counts.picked} picked · {counts.fearless_locked} locked
-            </p>
-            <ul aria-label="Champion availability preview" className="mt-2 space-y-1.5">
-              {previewEntries.map((entry) => <ChampionRow entry={entry} key={entry.champion.id} />)}
-            </ul>
-            <button
-              aria-haspopup="dialog"
-              className="mt-2 w-full rounded border border-teal-300/40 px-2 py-1.5 text-[10px] font-semibold text-teal-100 transition hover:bg-teal-950/40 focus-visible:outline-2 focus-visible:outline-teal-300"
-              onClick={() => setExpanded(true)}
-              type="button"
-            >
-              {moreCount > 0 ? `+${moreCount} more · expand catalog` : "Expand catalog"}
-            </button>
-          </>
-        )}
-      </section>
-
       <dialog
         aria-labelledby="expanded-pools-title"
         className="m-auto max-h-[85vh] w-[calc(100%-2rem)] max-w-3xl overflow-hidden rounded-xl border border-amber-300/50 bg-[#091629] p-0 text-slate-100 shadow-2xl backdrop:bg-black/80"
+        id="expanded-pools-dialog"
         onCancel={(event) => {
           event.preventDefault();
           setExpanded(false);
@@ -413,11 +403,24 @@ export default function ChampionPoolsPanel({
             <p className="mt-2 text-xs text-slate-400" role="status">
               Statuses recalculate from this draft and completed-game Fearless locks.
             </p>
+            {!catalogLoading && !catalogError && catalogStatus !== "unavailable" && catalogStatus !== "empty" && champions.length > 0 && filteredEntries.length > 0 ? (
+              <p className="mt-2 text-[9px] text-slate-500" role="status">
+                {filteredEntries.length} matches · {counts.available} available · {counts.banned} banned · {counts.picked} picked · {counts.fearless_locked} locked
+              </p>
+            ) : null}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 sm:px-5">
-            {filteredEntries.length === 0 ? (
+            {catalogLoading ? (
+              <p className="rounded-lg border border-dashed border-slate-700 px-4 py-8 text-center text-sm text-slate-400" role="status">Loading verified GRID catalog…</p>
+            ) : catalogError ? (
+              <p className="rounded-lg border border-rose-400/40 bg-rose-950/30 px-4 py-8 text-center text-sm text-rose-200" role="alert">Catalog request failed: {catalogError}</p>
+            ) : catalogStatus === "unavailable" ? (
+              <p className="rounded-lg border border-dashed border-slate-700 px-4 py-8 text-center text-sm text-amber-100" role="status">{catalogMessage ?? "GRID catalog is unavailable."}</p>
+            ) : catalogStatus === "empty" || champions.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-slate-700 px-4 py-8 text-center text-sm text-slate-400" role="status">No verified champion identities are available; this does not mean the playable pool is empty.</p>
+            ) : filteredEntries.length === 0 ? (
               <p className="rounded-lg border border-dashed border-slate-700 px-4 py-8 text-center text-sm text-slate-400" role="status">
-                {entries.length === 0 ? "No verified GRID champion identities are available." : "No observed champion matches that search."}
+                No observed champion matches that search.
               </p>
             ) : (
               <ul aria-label="Expanded champion availability list" className="grid gap-2 sm:grid-cols-2">
