@@ -179,3 +179,26 @@
 - **Result:** 254 backend tests and ruff pass. Read-only checks against the real data matched a separate calculation: 499 champion KDAs and the first picks of 9 teams through the API, and the first-pick query for all 44 teams. The Planner screen does not show either number yet.
 - **Time saved:** Not measured
 - **PR:** Pending (feature/planner-champion-stats)
+
+### 2026-12-27 · Lucas Brandon Santos · Series Planner Figma redesign and interactive states
+
+- **Tool:** Junie in PyCharm; PowerShell; Chrome DevTools CLI for the browser check.
+- **Asked:** Restyle the Series Planner to match Figma frame 3, and build frames 3.1–3.5 as interactions on the same page: the Live Insights panel, the player stats popover, the Fearless locked champions modal, the remaining pool modal and the player profile modal. Keep all existing draft, scenario, saving and GRID behaviour, and don't invent statistics.
+- **Produced:**
+  - `components/PlannerDialog.tsx`: a shared native `<dialog>` wrapper with a dark backdrop, closing by X, Escape or backdrop, focus returned to the trigger, page scroll lock and a short fade.
+  - `components/LiveInsightsPanel.tsx`: an overlay on the right of the draft board, opened and closed by the message button next to Clone draft. It shows draft progress, pool warnings, scouting (the existing `ScoutingInsightsPanel` in a new `compact` mode), the saved scenarios and previous games.
+  - `components/PlayerStatsPopover.tsx`: a hover/focus popover for one player, kept inside the viewport, with general stats, early-game stats and top champions from the player pools API.
+  - `components/PlayerProfileDialog.tsx`: the player profile opened by clicking a player card.
+  - `components/ChampionGridDialog.tsx`: the full Fearless lock list (from the "+N" button under each team) and the full role pool (from "+N more" in Remaining Pools) for the team, player and role that was clicked.
+  - Helpers for overflow counts, team Fearless locks and observed win rate in `planner-state.ts`, with tests in `planner-state.test.mjs`.
+- **Changed:**
+  - Restyled `PlannerBoard.tsx` and `components/ChampionPoolsPanel.tsx` to the Figma layout. One `activeModal` state means only one modal is open at a time, and modal data is read from the live draft, so opening and closing keeps the draft, scenario, search and scroll position.
+  - `PlayerCard` in `apps/web/src/features/champion-assets/ChampionArt.tsx` got an optional profile button behind the IGL and Pick buttons, so clicking Pick never opens the profile. Other pages use it unchanged.
+  - Removed the Series Status and Data Boundaries panels: they repeated the score, the Fearless row and the warnings already shown next to the data.
+  - Moved Undo next to the draft progress in the board header, and the team win buttons next to the series score ("Record G{n} result"). Their rules didn't change, and scenario results still can't be recorded.
+  - Replaced the GRID observed champions list in the sidebar with an "All champions" button that opens the existing searchable catalog dialog.
+  - Overflow counts ("+N") are calculated from the data. Figma's +15, +7 and similar are only examples.
+- **Result:** `npm run lint`, the 9 planner-state tests and `git diff --check` passed. `npm run build` compiled, then failed type checking only in the existing empty `planner`, `series/new` and `stage` routes. At 390px the browser showed no horizontal overflow, but no series was set up locally, so the overlays were not clicked through with real data.
+- **Limitations:** The data has no real player names, portraits or win probability, so the profile uses the existing test portrait and Live Insights says the outcome estimate is unavailable. Overall win rate is worked out from the player's observed GRID games. Visual sign-off against the Figma frames is still needed.
+- **Time saved:** Not measured
+- **PR:** Pending (feat/series-planner-figma-redesign)

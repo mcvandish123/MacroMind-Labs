@@ -121,6 +121,9 @@ export function PlayerCard({
   canPick,
   onPick,
   onToggleIgl,
+  onOpenProfile,
+  onPointerFocus,
+  static: staticCard = false,
 }: {
   playerName: string | null;
   role: string;
@@ -130,6 +133,10 @@ export function PlayerCard({
   onPick: () => void;
   /** Makes this player the team's IGL, or clears it when they already are. */
   onToggleIgl?: () => void;
+  onOpenProfile?: (trigger: HTMLElement) => void;
+  onPointerFocus?: (anchor: HTMLElement | null) => void;
+  /** Renders the card without its interactive draft controls, for read-only profile views. */
+  static?: boolean;
 }) {
   const displayName = playerName ?? role;
   return (
@@ -178,20 +185,32 @@ export function PlayerCard({
               : FRAME_ASSETS.playerCardBlank
         }
       />
-      {/* Lane box, top right, as in the prototype. */}
-      <span
-        className="absolute right-[9%] top-[8%] flex aspect-square w-[15%] items-center justify-center border-2 border-amber-300/80 bg-[#050b15]/90"
+    {!staticCard && onOpenProfile ? (
+      <button
+        aria-label={`Open ${displayName} player profile`}
+        className="absolute inset-0 z-10 cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+        onBlur={() => onPointerFocus?.(null)}
+        onClick={(event) => onOpenProfile(event.currentTarget)}
+        onFocus={(event) => onPointerFocus?.(event.currentTarget)}
+        onPointerEnter={(event) => onPointerFocus?.(event.currentTarget)}
+        onPointerLeave={() => onPointerFocus?.(null)}
+        type="button"
+      />
+    ) : null}
+    {/* Lane box, top right, as in the prototype. */}
+    <span
+      className="pointer-events-none absolute right-[9%] top-[8%] flex aspect-square w-[15%] items-center justify-center border-2 border-amber-300/80 bg-[#050b15]/90"
         title={role}
       >
         <span className="relative h-[70%] w-[70%]">
           <LaneFill role={role} />
         </span>
       </span>
-      {onToggleIgl && (
+      {!staticCard && onToggleIgl && (
         <button
           aria-label={igl ? `Remove ${displayName} as IGL` : `Make ${displayName} the IGL`}
           aria-pressed={igl}
-          className={`absolute bottom-[4%] left-[8%] flex h-[13%] w-[22%] flex-col items-center justify-center rounded-sm transition focus-visible:outline-2 focus-visible:outline-amber-300 ${
+          className={`absolute bottom-[4%] left-[8%] z-20 flex h-[13%] w-[22%] flex-col items-center justify-center rounded-sm transition focus-visible:outline-2 focus-visible:outline-amber-300 ${
             igl ? "hover:bg-black/30" : "text-amber-200/50 hover:bg-black/50 hover:text-amber-200"
           }`}
           onClick={onToggleIgl}
@@ -207,10 +226,10 @@ export function PlayerCard({
           )}
         </button>
       )}
-      {!championName && (
+      {!staticCard && !championName && (
         <button
           aria-label={`Choose ${role} pick`}
-          className="absolute bottom-[6.5%] right-[6%] w-[40%] border border-teal-300/70 bg-[#050b15] py-[3%] text-[clamp(8px,0.7vw,11px)] font-semibold uppercase tracking-wider text-teal-100 transition hover:bg-teal-900 disabled:cursor-not-allowed disabled:text-slate-500 focus-visible:outline-2 focus-visible:outline-teal-300"
+          className="absolute bottom-[6.5%] right-[6%] z-20 w-[40%] border border-teal-300/70 bg-[#050b15] py-[3%] text-[clamp(8px,0.7vw,11px)] font-semibold uppercase tracking-wider text-teal-100 transition hover:bg-teal-900 disabled:cursor-not-allowed disabled:text-slate-500 focus-visible:outline-2 focus-visible:outline-teal-300"
           disabled={!canPick}
           onClick={onPick}
           type="button"

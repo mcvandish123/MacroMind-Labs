@@ -1,6 +1,7 @@
 "use client";
 
-import NavBar, { type NavLinkItem } from "@/components/NavBar";
+import NavBar from "@/components/NavBar";
+import PrepDayTabs from "@/components/PrepDayTabs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import GameSummaryPanel from "./GameSummaryPanel";
@@ -18,7 +19,6 @@ import type {
 } from "@/services/api";
 import { matchGridTeam } from "@/app/series-planner/planner-state";
 import FearlessFallbacks from "./components/FearlessFallbacks";
-import PrepDayTabs from "./components/PrepDayTabs";
 import RecentChangesSection from "./components/RecentChangesSection";
 import ReportControls, { type FocusTeam } from "./components/ReportControls";
 import ReportSettings from "./components/ReportSettings";
@@ -42,15 +42,6 @@ const FIELD_CLASS =
 
 function displayTeamName(team: ScoutingTeamOption): string {
   return team.name ? `${team.name} · ${team.team_id}` : team.team_id;
-}
-
-function prepDayLinks(seriesId: number | null): NavLinkItem[] {
-  const query = seriesId !== null ? `?seriesId=${seriesId}` : "";
-  return [
-    { page: "home", label: "Home", href: "/" },
-    { page: "prep-day", label: "Prep Day", href: `/series-setup${query}` },
-    { page: "practice", label: "AI Rival Coach", href: "/practice" },
-  ];
 }
 
 function directoryMessage(response: ScoutingTeamsResponse): string {
@@ -334,7 +325,6 @@ export default function ScoutReport({
   const focusReport = focusTeam === "primary" ? reports.primary : reports.opponent;
   const linkedSeriesId = series?.id ?? initialSeriesId;
   const plannerHref = linkedSeriesId !== null ? `/series-planner?seriesId=${linkedSeriesId}` : "/series-planner";
-  const navLinks = useMemo(() => prepDayLinks(linkedSeriesId), [linkedSeriesId]);
   const settingsSummary = [
     primaryTeamId && opponentTeamId ? `${primaryName} vs ${opponentName}` : "Choose teams",
     side ? `${side === "blue" ? "Blue" : "Red"} side` : "All sides",
@@ -346,7 +336,7 @@ export default function ScoutReport({
     <main className={`${lato.className} relative min-h-screen overflow-x-clip bg-[#010A13] text-[#F0E6D2]`}>
       <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ backgroundImage: PAGE_GLOWS }} />
       <div className="relative">
-        <NavBar current="prep-day" links={navLinks} />
+        <NavBar current="prep-day" seriesId={linkedSeriesId} />
 
         <div className="mx-auto w-full max-w-[1344px] px-4 pb-16 sm:px-6 lg:px-8">
           <section aria-labelledby="scout-title" className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pb-3 pt-8 sm:pt-9">
@@ -363,7 +353,7 @@ export default function ScoutReport({
                 </p>
               ) : null}
             </div>
-            <PrepDayTabs seriesId={linkedSeriesId} />
+            <PrepDayTabs current="scouting" seriesId={linkedSeriesId} />
           </section>
 
           {seriesContextLoading ? (
@@ -470,7 +460,7 @@ export default function ScoutReport({
               Filters apply to both comparison reports and to Fearless and Recent Changes. Score is each team’s own wins-losses before that game; unknown results are not guessed.
             </p>
             {filterError ? <p className="mt-2 text-xs text-[#F0A0A1]" role="alert">{filterError}</p> : null}
-            {teamsLoading ? <p className="mt-3 text-xs text-[#A09B8C]" role="status">Loading GRID team choices…</p> : null}
+            {teamsLoading ? <p className="mt-3 text-xs text-[#A09B8C]" role="status">Loading GRID data. The first load after a backend restart can take about 3 minutes.</p> : null}
             {teamsError ? <p className="mt-3 text-xs text-[#F0A0A1]" role="alert">{teamsError}</p> : null}
             {!teamsLoading && teamsResponse && teamsResponse.status !== "available" ? (
               <p className="mt-3 text-xs leading-5 text-[#C89B3C]" role="status">{directoryMessage(teamsResponse)}</p>

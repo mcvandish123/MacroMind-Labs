@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
 import NavBar from "@/components/NavBar";
+import PrepDayTabs from "@/components/PrepDayTabs";
 
 import {
   api,
@@ -694,17 +695,7 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
 
   return (
     <main className="min-h-screen bg-[radial-gradient(ellipse_at_top,_#0f2040_0%,_#050d19_60%)] text-slate-200">
-      <NavBar
-        current="series-setup"
-        hrefs={
-          series
-            ? {
-                "series-planner": `/series-planner?seriesId=${series.id}`,
-                scouting: `/scouting?seriesId=${series.id}`,
-              }
-            : undefined
-        }
-      />
+      <NavBar current="prep-day" seriesId={series?.id ?? null} />
 
       <div className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:py-8">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
@@ -714,6 +705,7 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
               Create the series, then sketch map scenarios and run them before draft prep.
             </p>
           </div>
+          <PrepDayTabs current="series-setup" seriesId={series?.id ?? null} />
           {series ? (
             <div className="flex flex-wrap items-center gap-2">
               {!editingSettings ? (

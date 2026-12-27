@@ -1,10 +1,25 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.core.config import settings
 from api.routers import ai_coach, champions, planner, scouting, series, teams
+from api.services.scouting_warmup import start_scouting_warmup
 
-app = FastAPI(title="MacroMind-Labs")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    start_scouting_warmup(
+        scouting.stats_service,
+        settings.stl_data_dir,
+        settings.scouting_warmup,
+    )
+    yield
+
+
+app = FastAPI(title="MacroMind-Labs", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

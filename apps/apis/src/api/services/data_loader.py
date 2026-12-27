@@ -5,6 +5,7 @@ from compression import zstd
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from threading import Lock
 from typing import Protocol
 
 from api.core.config import settings
@@ -50,78 +51,110 @@ class GridDataLoader:
         self._index: dict[str, dict[str, str]] | None = None
         self._index_error: tuple[str, str] | None = None
         self._cache: dict[str, ScoutingSeriesData] = {}
+        self._cache_lock = Lock()
+        self._index_lock = Lock()
+        self._series_locks: dict[str, Lock] = {}
+        self._series_locks_guard = Lock()
 
     def load_series(self, series_id: str) -> ScoutingSeriesData:
         series_id = series_id.strip()
         if not series_id:
             return self._unavailable("", "invalid_series_id", "A series identifier is required.")
-        if series_id in self._cache:
-            return self._cache[series_id]
+        with self._cache_lock:
+            cached = self._cache.get(series_id)
+        if cached is not None:
+            return cached
 
-        index = self._load_index()
-        if self._index_error is not None:
-            code, message = self._index_error
-            result = self._unavailable(series_id, code, message)
-        elif index is None or series_id not in index:
-            result = self._unavailable(
-                series_id,
-                "series_not_found",
-                "The series identifier is not present in the GRID LoL index.",
-            )
-        else:
-            result = self._load_indexed_series(series_id, index[series_id])
+        with self._series_lock(series_id):
+            with self._cache_lock:
+                cached = self._cache.get(series_id)
+            if cached is not None:
+                return cached
 
-        self._cache[series_id] = result
-        return result
+            index = self._load_index()
+            if self._index_error is not None:
+                code, message = self._index_error
+                result = self._unavailable(series_id, code, message)
+            elif index is None or series_id not in index:
+                result = self._unavailable(
+                    series_id,
+                    "series_not_found",
+                    "The series identifier is not present in the GRID LoL index.",
+                )
+            else:
+                result = self._load_indexed_series(series_id, index[series_id])
+
+            with self._cache_lock:
+                self._cache[series_id] = result
+            return result
 
     def invalidate(self, series_id: str | None = None) -> None:
         if series_id is None:
-            self._cache.clear()
-            self._index = None
-            self._index_error = None
+            with self._series_locks_guard:
+                locks = [self._series_locks[key] for key in sorted(self._series_locks)]
+                for lock in locks:
+                    lock.acquire()
+                try:
+                    with self._cache_lock:
+                        self._cache.clear()
+                    with self._index_lock:
+                        self._index = None
+                        self._index_error = None
+                finally:
+                    for lock in reversed(locks):
+                        lock.release()
         else:
-            self._cache.pop(series_id.strip(), None)
+            normalized_series_id = series_id.strip()
+            with self._series_lock(normalized_series_id), self._cache_lock:
+                self._cache.pop(normalized_series_id, None)
+
+    def _series_lock(self, series_id: str) -> Lock:
+        with self._series_locks_guard:
+            if series_id not in self._series_locks:
+                self._series_locks[series_id] = Lock()
+            return self._series_locks[series_id]
 
     def list_series_ids(self) -> list[str]:
         index = self._load_index()
         return sorted(index) if index is not None else []
 
     def _load_index(self) -> dict[str, dict[str, str]] | None:
-        if self._index is not None or self._index_error is not None:
+        with self._index_lock:
+            if self._index is not None or self._index_error is not None:
+                return self._index
+
+            index_path = self.data_dir / "lol" / "series.csv"
+            try:
+                with index_path.open(encoding="utf-8-sig", newline="") as csv_file:
+                    reader = csv.DictReader(csv_file)
+                    columns = self._normalized_columns(reader.fieldnames)
+                    if not INDEX_FIELDS.issubset(columns):
+                        raise ValueError
+
+                    index: dict[str, dict[str, str]] = {}
+                    for row in reader:
+                        if row.get(None):
+                            raise ValueError
+                        normalized = {
+                            name: (row.get(source_name) or "").strip()
+                            for name, source_name in columns.items()
+                        }
+                        series_id = normalized.get("series_id", "")
+                        if not series_id or not normalized.get("file") or series_id in index:
+                            raise ValueError
+                        index[series_id] = normalized
+                    self._index = index
+            except FileNotFoundError:
+                self._index_error = (
+                    "missing_index",
+                    "The GRID LoL series index is unavailable.",
+                )
+            except (OSError, UnicodeDecodeError, csv.Error, ValueError):
+                self._index_error = (
+                    "invalid_index",
+                    "The GRID LoL series index is invalid or unreadable.",
+                )
             return self._index
-
-        index_path = self.data_dir / "lol" / "series.csv"
-        try:
-            with index_path.open(encoding="utf-8-sig", newline="") as csv_file:
-                reader = csv.DictReader(csv_file)
-                columns = self._normalized_columns(reader.fieldnames)
-                if not INDEX_FIELDS.issubset(columns):
-                    raise ValueError
-
-                index: dict[str, dict[str, str]] = {}
-                for row in reader:
-                    if row.get(None):
-                        raise ValueError
-                    normalized = {
-                        name: (row.get(source_name) or "").strip()
-                        for name, source_name in columns.items()
-                    }
-                    series_id = normalized.get("series_id", "")
-                    if not series_id or not normalized.get("file") or series_id in index:
-                        raise ValueError
-                    index[series_id] = normalized
-                self._index = index
-        except FileNotFoundError:
-            self._index_error = (
-                "missing_index",
-                "The GRID LoL series index is unavailable.",
-            )
-        except (OSError, UnicodeDecodeError, csv.Error, ValueError):
-            self._index_error = (
-                "invalid_index",
-                "The GRID LoL series index is invalid or unreadable.",
-            )
-        return self._index
 
     @staticmethod
     def _normalized_columns(fieldnames: Sequence[str] | None) -> dict[str, str]:

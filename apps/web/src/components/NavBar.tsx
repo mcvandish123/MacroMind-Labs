@@ -7,22 +7,23 @@ export type NavLinkItem = { page: NavPage; label: string; href: string };
 
 const NAV_LINKS: NavLinkItem[] = [
   { page: "home", label: "Home", href: "/" },
-  { page: "series-setup", label: "Series Setup", href: "/series-setup" },
-  { page: "series-planner", label: "Series Planner", href: "/series-planner" },
-  { page: "scouting", label: "Scout Report", href: "/scouting" },
+  { page: "prep-day", label: "Prep Day", href: "/series-setup" },
   { page: "practice", label: "AI Rival Coach", href: "/practice" },
 ];
 
 /** Shared MacroMind header: brand logo and primary navigation. */
 export default function NavBar({
   current,
+  seriesId,
   hrefs = {},
   links = NAV_LINKS,
 }: {
   current?: NavPage;
-  /** Per-page link overrides, e.g. the planner link carrying the current series ID. */
+  /** Adds the current series ID to the Prep Day link. */
+  seriesId?: number | null;
+  /** Per-page link overrides for the shared navigation links. */
   hrefs?: Partial<Record<NavPage, string>>;
-  /** Optional link set for pages with their own navigation design; defaults to the shared five links. */
+  /** Optional link set for pages with their own navigation design; defaults to the shared navigation links. */
   links?: NavLinkItem[];
 }) {
   return (
@@ -51,7 +52,7 @@ export default function NavBar({
             ) : (
               <Link
                 className="py-1 text-slate-300 transition hover:text-white focus-visible:outline-2 focus-visible:outline-amber-300"
-                href={hrefs[page] ?? href}
+                href={hrefs[page] ?? (page === "prep-day" && seriesId != null ? `${href}?seriesId=${seriesId}` : href)}
                 key={page}
               >
                 {label}

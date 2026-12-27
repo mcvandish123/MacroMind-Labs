@@ -107,3 +107,19 @@
 - **Human review needed:** Visual sign-off against the Figma frames. Confirm that rate-scaled situation bars and the New/Shift/Dropped rules suit coaches. Review the shared NavBar `links` prop with its owners.
 - **Time saved:** Not measured.
 - **PR:** Pending.
+
+### 2026-12-27 · Lucas Brandon Santos · Faster GRID loading for the Scout Report
+
+- **Tool:** Junie in PyCharm; PowerShell.
+- **Asked:** Fix the slow first load behind the Scout Report. The cache was only in memory, parallel requests each started their own 2–3 minute load of all 745 series, and nothing loaded the data at startup.
+- **Produced:**
+  - Single-flight loading in `apps/apis/src/api/services/data_loader.py`: thread-safe index and cache access and one lock per series, so parallel requests wait for the same load instead of starting another one. `invalidate()` uses the same locks.
+  - One full-dataset load at a time in `apps/apis/src/api/services/scouting_stats.py`, plus a `warm_up()` method.
+  - `apps/apis/src/api/services/scouting_warmup.py`, started from a FastAPI `lifespan` in `apps/apis/src/api/main.py`. It loads the data in a background thread without slowing startup, and skips quietly when `lol/series.csv` is missing (for example on Vercel).
+  - A `SCOUTING_WARMUP` setting in `apps/apis/src/api/core/config.py`, documented in `apps/apis/.env.example` (set it to `false` to turn the warm-up off).
+  - `apps/apis/tests/test_scouting_loading.py`: 8 parallel loads of one series read it once, 3 parallel `get_teams` calls load each series once and match, and the warm-up is skipped when disabled or when the data is missing.
+- **Changed:** Statistics, response shapes and results are unchanged. `tests/conftest.py` sets `SCOUTING_WARMUP=false` so tests never load the real GRID data. The Scout Report loading text now says "Loading GRID data. The first load after a backend restart can take about 3 minutes." No retries or extra requests were added. The optional disk cache was not needed.
+- **Result:** `uv run python -m pytest` passed (290 tests), and Ruff, frontend ESLint and `git diff --check` passed. With the live backend, 3 parallel `/scouting/teams` requests all returned the same 44 teams from 745 indexed series, about 150 s after a cold start. After the warm-up, 3 requests took 0.043 s in total.
+- **Limitations:** The cache is still in memory, so each backend restart (including `fastapi dev` reloads) runs the warm-up again. The warm-up now starts at startup instead of when the first user opens the page.
+- **Time saved:** Not measured.
+- **PR:** Pending (feat/series-planner-figma-redesign).

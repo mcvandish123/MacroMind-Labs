@@ -4,6 +4,9 @@ import test from "node:test";
 import {
   createInitialSnapshot,
   createScenarioSnapshotAtBoundary,
+  getFearlessLockedChampions,
+  getObservedWinRate,
+  getOverflowCount,
   getPoolWarning,
   isCurrentDraftActionResponse,
   matchGridTeam,
@@ -95,6 +98,35 @@ test("GRID matching accepts nullable team names", () => {
 
   assert.equal(matchGridTeam("cloud9", teams)?.team_id, "cloud9");
   assert.equal(matchGridTeam("unknown", teams), undefined);
+});
+
+test("Fearless locks are global across teams, unique, and based on picks only", () => {
+  const completed = [
+    {
+      game_number: 1,
+      winner: "team_a",
+      actions: [
+        { kind: "pick", team_id: "team_a", champion_id: "a" },
+        { kind: "pick", team_id: "team_a", champion_id: "a" },
+        { kind: "pick", team_id: "team_b", champion_id: "b" },
+        { kind: "ban", team_id: "team_a", champion_id: "ban" },
+      ],
+      team_sides: null,
+    },
+  ];
+
+  assert.deepEqual(getFearlessLockedChampions(completed), ["a", "b"]);
+});
+
+test("pool overflow and observed win rate handle empty data", () => {
+  assert.equal(getOverflowCount(20, 5), 15);
+  assert.equal(getOverflowCount(3, 5), 0);
+  assert.equal(getOverflowCount(8, 4), 4);
+  assert.equal(getObservedWinRate({ champions: [] }), null);
+  assert.equal(
+    getObservedWinRate({ champions: [{ games: 4, wins: 3 }, { games: 2, wins: 1 }] }),
+    4 / 6,
+  );
 });
 
 test("restoring a backend snapshot rebuilds its score from completed games", () => {

@@ -147,6 +147,8 @@ export default function ScoutingInsightsPanel({
   completedGames,
   fearless,
   champions,
+  compact = false,
+  enabled = true,
 }: {
   seriesId: number;
   teamNames: Record<TeamId, string>;
@@ -155,6 +157,8 @@ export default function ScoutingInsightsPanel({
   completedGames: CompletedGame[];
   fearless: boolean;
   champions: ChampionCatalogItem[];
+  compact?: boolean;
+  enabled?: boolean;
 }) {
   const teamAId = gridTeamIds.team_a;
   const teamBId = gridTeamIds.team_b;
@@ -174,7 +178,7 @@ export default function ScoutingInsightsPanel({
   const isLoading = requestKey !== null && currentResult === null;
 
   useEffect(() => {
-    if (!requestKey || !teamAId || !teamBId) return;
+    if (!enabled || !requestKey || !teamAId || !teamBId || loadResult?.requestKey === requestKey) return;
     let active = true;
     api
       .getScoutingMatchup({
@@ -195,7 +199,7 @@ export default function ScoutingInsightsPanel({
     return () => {
       active = false;
     };
-  }, [gameNumber, requestKey, teamAId, teamASide, teamBId]);
+  }, [enabled, gameNumber, loadResult?.requestKey, requestKey, teamAId, teamASide, teamBId]);
 
   const matchup = currentResult?.matchup ?? null;
   const teamASlice = matchup?.team_a.context_fallback ? matchup.team_a.overall : matchup?.team_a.context;
@@ -208,10 +212,13 @@ export default function ScoutingInsightsPanel({
     : [];
 
   return (
-    <section aria-labelledby="scouting-insights-title" className="rounded-xl border border-teal-300/30 bg-[#091629] p-4">
+    <section
+      aria-labelledby="scouting-insights-title"
+      className={compact ? "rounded-md border border-[#785A28]/80 bg-[#071120] p-3" : "rounded-xl border border-teal-300/30 bg-[#091629] p-4"}
+    >
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="font-display text-xs font-bold uppercase tracking-[0.24em] text-teal-100" id="scouting-insights-title">
+          <h2 className={`font-display text-xs font-bold uppercase tracking-[0.24em] ${compact ? "text-[#C8AA6E]" : "text-teal-100"}`} id="scouting-insights-title">
             Scouting insights
           </h2>
           <p className="mt-1 text-[10px] text-slate-400">Complete GRID drafts · sample-size confidence, not win probabilities.</p>
@@ -256,7 +263,7 @@ export default function ScoutingInsightsPanel({
             Head-to-head: {matchup.head_to_head.games} games · {teamNames.team_a} {matchup.head_to_head.team_a_wins}–{matchup.head_to_head.team_b_wins} {teamNames.team_b}
             <span className="ml-2 inline-flex align-middle"><ConfidenceBadge tier={matchup.head_to_head.confidence.tier} sampleSize={matchup.head_to_head.confidence.sample_size} /></span>
           </p>
-          <div className="mt-3 grid gap-3 xl:grid-cols-2">
+          <div className={`mt-3 grid gap-3 ${compact ? "grid-cols-1" : "xl:grid-cols-2"}`}>
             <TeamInsights
               championNames={championNames}
               completedGames={completedGames}
