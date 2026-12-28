@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from api.schemas.planner import ActionKind, CompletedGame, DraftState, TeamId
+from api.schemas.planner import ActionKind, CompletedGame, DraftRole, DraftState, TeamId
 from api.schemas.series import SeriesCreate
 
 
@@ -22,6 +22,7 @@ class OpponentOption(BaseModel):
     name: str
     score: float
     reasons: list[str]
+    estimated_role: DraftRole | None = None
 
 
 class OpponentActionResponse(BaseModel):

@@ -45,11 +45,15 @@ def make_history(count: int = 12) -> engine.History:
                         "champion_id": f"{pick}{i}",
                     }
                 )
-    champions = [{"champion_id": f"{p}{i}", "name": f"{p}{i}"} for p in "abxy" for i in range(5)]
+    champions = [
+        {"champion_id": f"{p}{i}", "name": f"{p}{i}"} for p in "abxy" for i in range(5)
+    ]
     return engine.build_history(games, actions, players, champions)
 
 
-def request(kind="pick", actions=(), completed=(), fearless=True, seed=1, user_grid_id="B"):
+def request(
+    kind="pick", actions=(), completed=(), fearless=True, seed=1, user_grid_id="B"
+):
     return OpponentActionRequest(
         series=SeriesCreate(blue_team="A", red_team="B", best_of=5, fearless=fearless),
         completed_games=list(completed),
@@ -105,16 +109,25 @@ def test_unknown_user_grid_id_has_no_user_comfort_but_keeps_team_habits():
 
     assert response.status == "ok"
     assert ids(response) == {"x0", "x1", "x2"}
-    assert all(not any("Your" in reason for reason in option.reasons) for option in response.options)
+    assert all(
+        not any("Your" in reason for reason in option.reasons)
+        for option in response.options
+    )
 
 
 def test_taken_champions_are_never_offered():
     actions = [action("ban", "team_b", "a0"), action("pick", "team_b", "a1")]
-    assert not ids(engine.choose_action(request(actions=actions), make_history())) & {"a0", "a1"}
+    assert not ids(engine.choose_action(request(actions=actions), make_history())) & {
+        "a0",
+        "a1",
+    }
 
 
 def test_filled_roles_are_not_picked_again():
-    actions = [action("pick", "team_a", "a0"), action("pick", "team_a", "b1")]  # Top, Jungle
+    actions = [
+        action("pick", "team_a", "a0"),
+        action("pick", "team_a", "b1"),
+    ]  # Top, Jungle
     ranked = ids(engine.choose_action(request(actions=actions), make_history()))
     assert ranked and ranked <= {"a2", "a3", "a4", "b2", "b3", "b4"}
 
@@ -158,7 +171,9 @@ def test_fearless_locks_apply_only_when_enabled():
     history = make_history()
     locked = engine.choose_action(request(completed=[full_game()]), history)
     assert not any(c.startswith(("a", "b")) for c in ids(locked))
-    open_pool = engine.choose_action(request(completed=[full_game()], fearless=False), history)
+    open_pool = engine.choose_action(
+        request(completed=[full_game()], fearless=False), history
+    )
     assert any(c.startswith("a") for c in ids(open_pool))
 
 
@@ -175,7 +190,9 @@ def test_little_data_is_marked_limited():
 
 def test_draft_rules_can_reject():
     actions = [action("ban", "team_a", f"y{i}") for i in range(5)]
-    response = engine.choose_action(request(kind="ban", actions=actions), make_history())
+    response = engine.choose_action(
+        request(kind="ban", actions=actions), make_history()
+    )
     assert response.status == "rejected"
 
 
@@ -190,3 +207,37 @@ def test_provider_loads_once(monkeypatch):
     provider.load()
     provider.load()
     assert len(calls) == 4
+
+
+def test_pick_options_include_estimated_roles():
+    response = engine.choose_action(request(), make_history())
+
+    assert response.options
+    for option in response.options:
+        assert option.estimated_role == ROLES[int(option.champion_id[1:])]
+    assert response.choice.estimated_role is not None
+
+
+def test_ban_options_have_no_estimated_role():
+    response = engine.choose_action(request(kind="ban"), make_history())
+
+    assert response.options
+    assert all(option.estimated_role is None for option in response.options)
+    assert response.choice.estimated_role is None
+
+
+def test_flex_role_is_unknown_until_only_one_role_fits():
+    history = make_history()
+    context = engine.build_context(history.games, "A", "B")
+    context.roles["a0"] = {"Top", "Mid"}
+
+    assert engine._estimate_role(context, "a0", []) is None
+    assert engine._estimate_role(context, "a0", [("a2", "Mid")]) == "Top"
+
+
+def test_role_is_unknown_without_evidence_or_a_valid_lineup():
+    history = make_history()
+    context = engine.build_context(history.games, "A", "B")
+
+    assert engine._estimate_role(context, "unknown", []) is None
+    assert engine._estimate_role(context, "a0", [("a1", "Mid"), ("a2", "Mid")]) is None

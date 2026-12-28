@@ -49,7 +49,9 @@ class Game:
     series_id: str
     started_at: datetime
     team_ids: tuple[str, str]
-    actions: list[tuple[str, str, str]] = field(default_factory=list)  # team, kind, champion
+    actions: list[tuple[str, str, str]] = field(
+        default_factory=list
+    )  # team, kind, champion
     players: list[tuple[str, str, str | None, str | None]] = field(default_factory=list)
 
 
@@ -127,10 +129,17 @@ def _team_context(games: list[Game], team_id: str) -> TeamContext:
                 habits[kind, seen[kind] < FIRST_PHASE][champion] += 1
                 seen[kind] += 1
 
-    lineup: dict[str, str] = {}  # role -> player, from the latest game that has that role
+    lineup: dict[
+        str, str
+    ] = {}  # role -> player, from the latest game that has that role
     for game in reversed(recent):
         for team, player, role, _ in game.players:
-            if team == team_id and role and role not in lineup and player not in lineup.values():
+            if (
+                team == team_id
+                and role
+                and role not in lineup
+                and player not in lineup.values()
+            ):
                 lineup[role] = player
         if len(lineup) == len(ROLES):
             break
@@ -165,13 +174,21 @@ def build_context(games: list[Game], team_id: str, user_id: str) -> Context:
         for champion, counts in played.items()
     }
     return Context(
-        _team_context(games, team_id), _team_context(games, user_id), len(recent), meta, roles
+        _team_context(games, team_id),
+        _team_context(games, user_id),
+        len(recent),
+        meta,
+        roles,
     )
 
 
-def _assignments(context: Context, picks: list[tuple[str, str | None]]) -> list[tuple[str, ...]]:
+def _assignments(
+    context: Context, picks: list[tuple[str, str | None]]
+) -> list[tuple[str, ...]]:
     """Every way to give each picked champion its own role."""
-    allowed = [{role} if role else context.roles.get(c) or set(ROLES) for c, role in picks]
+    allowed = [
+        {role} if role else context.roles.get(c) or set(ROLES) for c, role in picks
+    ]
     return [
         order
         for order in permutations(ROLES, len(picks))
@@ -184,6 +201,21 @@ def _open_roles(context: Context, picks) -> set[str]:
     if not found:  # off-meta picks that fit no lineup: do not restrict anything
         return set(ROLES)
     return {role for order in found for role in ROLES if role not in order}
+
+
+def _estimate_role(
+    context: Context,
+    champion: str,
+    team_picks: list[tuple[str, str | None]],
+) -> str | None:
+    known_roles = context.roles.get(champion)
+    if not known_roles:
+        return None
+
+    assignments = _assignments(context, [*team_picks, (champion, None)])
+    possible_roles = {order[-1] for order in assignments} & known_roles
+
+    return next(iter(possible_roles)) if len(possible_roles) == 1 else None
 
 
 def rank(
@@ -224,7 +256,11 @@ def rank(
                 played, games, comfort_role = counts[champion], total, role
 
         habit = habits[champion] / context.team.games if context.team.games else 0.0
-        popular = context.meta[kind][champion] / context.meta_games if context.meta_games else 0.0
+        popular = (
+            context.meta[kind][champion] / context.meta_games
+            if context.meta_games
+            else 0.0
+        )
         score = sum(w * v for w, v in zip(WEIGHTS, (habit, comfort, popular)))
         if not score:
             continue
@@ -239,24 +275,41 @@ def rank(
             )
         if comfort_role:
             owner = "Its" if kind == "pick" else "Your"
-            reasons.append(f"{owner} {comfort_role} player used it in {played} of {games} games.")
+            reasons.append(
+                f"{owner} {comfort_role} player used it in {played} of {games} games."
+            )
         if context.meta[kind][champion]:
             reasons.append(
                 f"{verb.title()} in {context.meta[kind][champion]} of {context.meta_games} "
                 "recent games overall."
             )
         options.append(
-            OpponentOption(champion_id=champion, name=name, score=round(score, 4), reasons=reasons)
+            OpponentOption(
+                champion_id=champion,
+                name=name,
+                score=round(score, 4),
+                reasons=reasons,
+                estimated_role=(
+                    _estimate_role(context, champion, team_picks)
+                    if kind == "pick"
+                    else None
+                ),
+            )
         )
     return sorted(options, key=lambda o: (-o.score, o.champion_id))
 
 
-def choose_action(request: OpponentActionRequest, history: History) -> OpponentActionResponse:
+def choose_action(
+    request: OpponentActionRequest, history: History
+) -> OpponentActionResponse:
     actions = request.draft.actions
     taken = {a.champion_id for a in actions}
     if request.series.fearless:
         taken |= {
-            a.champion_id for g in request.completed_games for a in g.actions if a.kind == "pick"
+            a.champion_id
+            for g in request.completed_games
+            for a in g.actions
+            if a.kind == "pick"
         }
 
     def picks(ours: bool) -> list[tuple[str, str | None]]:
@@ -277,9 +330,13 @@ def choose_action(request: OpponentActionRequest, history: History) -> OpponentA
         sum(a.kind == request.kind and a.team_id == request.team_id for a in actions),
     )[:TOP_K]
     if not options:
-        return OpponentActionResponse(status="rejected", message="No legal champion was found.")
+        return OpponentActionResponse(
+            status="rejected", message="No legal champion was found."
+        )
 
-    choice = random.Random(request.seed).choices(options, weights=[o.score for o in options])[0]
+    choice = random.Random(request.seed).choices(
+        options, weights=[o.score for o in options]
+    )[0]
     # The planner's own rules have the last word (history, turn limits, finished series).
     result = validate_action(
         ActionValidationRequest(
@@ -287,12 +344,16 @@ def choose_action(request: OpponentActionRequest, history: History) -> OpponentA
             completed_games=request.completed_games,
             draft=request.draft,
             action=DraftAction(
-                kind=request.kind, team_id=request.team_id, champion_id=choice.champion_id
+                kind=request.kind,
+                team_id=request.team_id,
+                champion_id=choice.champion_id,
             ),
         )
     )
     if result.status == "rejected":
-        return OpponentActionResponse(status="rejected", message=result.rejection.message)
+        return OpponentActionResponse(
+            status="rejected", message=result.rejection.message
+        )
 
     games = context.team.games
     limited = games < MIN_GAMES

@@ -114,3 +114,11 @@ def test_draft_history_provider_dependency_returns_the_cached_instance(monkeypat
 
     assert first is second
     assert len(constructed) == 1
+
+
+def test_response_includes_null_role_when_history_has_no_role_data():
+    response = client(StubProvider()).post(URL, json=body())
+
+    assert response.status_code == 200
+    assert response.json()["choice"]["estimated_role"] is None
+    assert response.json()["options"][0]["estimated_role"] is None
