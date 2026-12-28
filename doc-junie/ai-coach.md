@@ -159,3 +159,13 @@
 - **Result:** The last full test run passed 284 tests and Ruff passed. The opponent endpoint is not yet connected to the practice draft; branch review found further cases to check before sharing.
 - **Time saved:** ~
 - **PR:** #34
+
+### 2026-12-29 · Arielle · AI Rival Coach: Estimated opponent roles (#40)
+
+- **Tool:** Junie in PyCharm (JetBrains AI Ultimate)
+- **Asked:** Guide a backend change that returns the rival's estimated role with opponent options, without involving frontend work.
+- **Produced:** Instructions for adding optional `estimated_role` to the response and estimating it from role evidence and lineup constraints; ambiguous or unknown roles and bans return `null`.
+- **Changed:** Arielle typed the backend and synthetic tests; Junie reviewed that the requested changes were present.
+- **Result:** Arielle reported running formatting and test commands; results were not shared. Frontend integration remains assigned separately.
+- **Time saved:** ~
+- **PR:** #40
