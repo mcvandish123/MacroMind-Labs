@@ -145,7 +145,7 @@ def main() -> None:
     print("=" * 30, "AFTER: grounded critique service", "=" * 30)
     print("Facts given to the LLM:")
     for fact in build_facts(request, pools, report):
-        print(f"  {fact.id}: {fact.statement}")
+        print(f"  {fact.id} ({fact.side}): {fact.statement}")
     result = critique(request, pools, report)
     print(f"\nstatus: {result.status}")
     if result.message:

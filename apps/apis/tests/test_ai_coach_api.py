@@ -398,7 +398,7 @@ def test_critique_real_wiring_short_circuits_without_sufficient_scouting_data(
     monkeypatch.setattr(
         ai_coach_critique_service.critique_draft,
         "__defaults__",
-        (fail_if_chat_called,),
+        (fail_if_chat_called, None),
     )
 
     response = client.post("/ai-coach/critique", json=_critique_body())
@@ -406,7 +406,8 @@ def test_critique_real_wiring_short_circuits_without_sufficient_scouting_data(
     assert response.status_code == 200
     assert response.json()["status"] == "insufficient_data"
     assert pools.calls == ["coach"]
-    assert scouting.calls == [("opponent", {"game_number": 3})]
+    # Too few Game 3s, so all of the opponent's games are tried before giving up.
+    assert scouting.calls == [("opponent", {"game_number": 3}), ("opponent", {})]
 
 
 @pytest.mark.parametrize(

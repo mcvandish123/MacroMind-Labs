@@ -70,6 +70,16 @@
 - **Time saved:** ~
 - **PR:** #21
 
+### 2026-12-29 · Mark · AI Rival Coach: Critique claim checks
+
+- **Tool:** Claude Code (Claude Opus 5.6)
+- **Asked:** Make the critique say only what its evidence supports, give more useful advice, and make its errors clear.
+- **Produced:** Code checks for every AI sentence and the takeaway; two new kinds of facts (usual rival picks that were left open, and champions a player has more games on); use of all games when a game number has too few; separate error messages with the facts still shown; at most 2 AI requests per critique.
+- **Changed:** After the first version, extra test sentences showed three invented claims getting through, so the word lists were tightened. A trial with real data and the real AI, before the last fix, dropped 31 of 54 problems and 0 of 28 strengths, and kept 1 of 7 takeaways. A sentence whose wording fails now becomes the plain fact, bad facts are added when the AI names no problem, a failed or missing takeaway is written by code, and a note says so. A new check also stops a takeaway from praising a bad fact.
+- **Result:** 403 backend and 32 web tests pass, and lint is clean. Six AI situations were checked in the browser with made-up data and a fake AI. The checks compare names, numbers and certain words, not full meaning. Not tested: the fixed version with the real AI, GRID data and Supabase, and `ruff`.
+- **Time saved:** ~
+- **PR:** branch `feature/ai-coach-critique-checks`
+
 ### 2026-12-23 · Arielle · AI Rival Coach: Opponent tendencies service (#25)
 
 - **Tool:** Claude (claude.ai chat, Claude Opus 5.5)

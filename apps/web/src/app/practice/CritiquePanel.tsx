@@ -41,7 +41,7 @@ export default function CritiquePanel({ request }: { request: CritiqueRequest | 
     <Panel aside={<span className={GOLD_LABEL}>After the draft</span>} title="Post-draft critique">
       <div aria-live="polite" className="text-sm leading-6 text-slate-400">
         {!request ? (
-          <p>Finish all picks to review your composition against the AI rival.</p>
+          <p>Finish the draft and set every role to get a critique.</p>
         ) : loading ? (
           <p role="status">The AI coach is reviewing your draft…</p>
         ) : error ? (
@@ -55,6 +55,7 @@ export default function CritiquePanel({ request }: { request: CritiqueRequest | 
           </div>
         ) : result.status === "ok" ? (
           <div className="space-y-5">
+            {result.message ? <p>{result.message}</p> : null}
             <CritiqueList items={result.strengths} title="Strengths" />
             <CritiqueList items={result.problems} title="Problems" />
             {result.takeaway ? (
@@ -63,16 +64,23 @@ export default function CritiquePanel({ request }: { request: CritiqueRequest | 
                 {result.takeaway}
               </p>
             ) : null}
-            <p className="text-xs">Written by AI from the evidence shown. Check the evidence before you use it.</p>
+            <p className="text-xs">
+              Written by Groq, with plain facts added where needed. Check the evidence before you use it.
+            </p>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p>{result.message ?? "There is no critique for this draft."}</p>
-            {result.status === "unavailable" ? (
-              <button className={SECONDARY_BUTTON} onClick={getCritique} type="button">
-                Try again
-              </button>
-            ) : null}
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="min-w-0 flex-1 basis-60">{result.message ?? "There is no critique for this draft."}</p>
+              {result.status === "unavailable" ? (
+                <button className={SECONDARY_BUTTON} onClick={getCritique} type="button">
+                  Try again
+                </button>
+              ) : null}
+            </div>
+            {/* Without an AI answer these are facts written by code, so nothing here says AI wrote them. */}
+            <CritiqueList items={result.strengths} title="Strengths" />
+            <CritiqueList items={result.problems} title="Problems" />
           </div>
         )}
       </div>
