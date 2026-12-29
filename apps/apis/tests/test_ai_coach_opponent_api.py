@@ -122,3 +122,26 @@ def test_response_includes_null_role_when_history_has_no_role_data():
     assert response.status_code == 200
     assert response.json()["choice"]["estimated_role"] is None
     assert response.json()["options"][0]["estimated_role"] is None
+
+
+def test_before_game_id_limits_the_history():
+    # g1 is the only recorded game, so nothing is known before it.
+    known = client(StubProvider()).post(URL, json=body(before_game_id="g2")).json()
+    first = client(StubProvider()).post(URL, json=body(before_game_id="g1")).json()
+
+    assert "1 of 1 recent games" in known["choice"]["reasons"][0]
+    assert first["status"] == "limited"
+    assert first["choice"]["reasons"] == [
+        "No recorded games support this pick. It is a guess."
+    ]
+
+
+def test_gaps_in_earlier_games_are_accepted():
+    earlier = {"game_number": 2, "winner": "team_a", "actions": []}
+
+    response = client(StubProvider()).post(
+        URL,
+        json=body(completed_games=[earlier], draft={"game_number": 4, "actions": []}),
+    )
+
+    assert response.json()["choice"]["champion_id"] == "c1"

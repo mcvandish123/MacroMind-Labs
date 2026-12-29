@@ -160,6 +160,16 @@
 - **Time saved:** ~
 - **PR:** 34
 
+### 2026-12-29 · Mark · AI Rival Coach: Legal moves for the rival
+
+- **Tool:** Claude Code (Claude Opus 5.6)
+- **Asked:** Stop the AI rival from leaving out legal champions, getting stuck, or using games played after the one being practised.
+- **Produced:** Fixes in `services/ai_coach_opponent.py`: a champion is limited to its recorded roles only after 5 games, the rival makes a labelled guess when no champion has evidence, only games with a recorded draft are counted, and gaps in earlier games no longer block a move. An optional `before_game_id` hides later games. 25 new test functions.
+- **Changed:** After the first version, two new tests had wrong made-up data and were corrected, and the illegal-draft tests now also check the message.
+- **Result:** 359 backend tests pass, and 31 of 31 drafts on a stand-in backend finished with legal moves. On real data, over 150 games, the top-3 hit rate stayed the same: 23.8% of picks (23.9% before) and 31.6% of bans (no change). `ruff` was not run.
+- **Time saved:** ~
+- **PR:** branch `fix/ai-coach-rival-picks`
+
 ### 2026-12-27 · Arielle · AI Rival Coach: Opponent tests and backtest (#34)
 
 - **Tool:** Junie in PyCharm (JetBrains AI Ultimate)
