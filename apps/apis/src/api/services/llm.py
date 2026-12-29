@@ -1,6 +1,13 @@
 from typing import Literal
 
-from openai import OpenAI, OpenAIError
+from openai import (
+    APITimeoutError,
+    AuthenticationError,
+    OpenAI,
+    OpenAIError,
+    PermissionDeniedError,
+    RateLimitError,
+)
 
 from api.core.config import settings
 
@@ -11,9 +18,24 @@ ReasoningEffort = Literal["low", "medium"]
 # 250 tokens (chat) and 676 tokens (critique). See doc-junie/ai-coach.md.
 MAX_TOKENS_BY_EFFORT: dict[str, int] = {"low": 1000, "medium": 2000}
 
+# Seconds to wait for one reply.
+REQUEST_TIMEOUT = 30
+
 
 class LLMUnavailableError(Exception):
     """Raised when the LLM is not configured, the request fails, or the reply is unusable."""
+
+
+class LLMKeyError(LLMUnavailableError):
+    """The API key is missing or was refused."""
+
+
+class LLMRateLimitError(LLMUnavailableError):
+    """The usage limit is reached."""
+
+
+class LLMTimeoutError(LLMUnavailableError):
+    """The LLM did not answer in time."""
 
 
 def chat(
@@ -31,9 +53,15 @@ def chat(
             f"reasoning_effort must be one of {sorted(MAX_TOKENS_BY_EFFORT)}, got {reasoning_effort!r}"
         )
     if not settings.llm_api_key:
-        raise LLMUnavailableError("LLM_API_KEY is not set in apps/apis/.env")
+        raise LLMKeyError("LLM_API_KEY is not set in apps/apis/.env")
 
-    client = OpenAI(api_key=settings.llm_api_key, base_url=settings.llm_base_url)
+    # No retries by the client itself: each one would use up another AI request.
+    client = OpenAI(
+        api_key=settings.llm_api_key,
+        base_url=settings.llm_base_url,
+        timeout=REQUEST_TIMEOUT,
+        max_retries=0,
+    )
 
     try:
         response = client.chat.completions.create(
@@ -43,6 +71,12 @@ def chat(
             reasoning_effort=reasoning_effort,
             temperature=temperature,
         )
+    except (AuthenticationError, PermissionDeniedError) as err:
+        raise LLMKeyError("The LLM refused the API key") from err
+    except RateLimitError as err:
+        raise LLMRateLimitError("The LLM usage limit is reached") from err
+    except APITimeoutError as err:
+        raise LLMTimeoutError(f"No LLM reply in {REQUEST_TIMEOUT} seconds") from err
     except OpenAIError as err:
         raise LLMUnavailableError(f"LLM request failed: {err}") from err
 
