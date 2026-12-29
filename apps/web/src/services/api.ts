@@ -1,6 +1,7 @@
 import type {
   CritiqueRequest,
   CritiqueResult,
+  CritiqueRole,
   OpponentTendencies,
   PracticeGame,
   PracticeSeries,
@@ -28,6 +29,7 @@ export type {
   MatchupTeamInsights,
   MatchupTeamSlice,
   OpponentTendencies,
+  PracticeDraftAction,
   PracticeGame,
   PracticeSeries,
   PracticeTeam,
@@ -126,9 +128,18 @@ export type OpponentActionRequest = {
   team_grid_id: string;
   /** GRID team of the person practising. */
   user_grid_id: string;
+  /** The recorded game being practised, so the backend can leave out games played after it. */
+  before_game_id?: string;
 };
 
-export type OpponentOption = { champion_id: string; name: string; score: number; reasons: string[] };
+export type OpponentOption = {
+  champion_id: string;
+  name: string;
+  score: number;
+  reasons: string[];
+  /** Null when the role is unclear, and always null for a ban. */
+  estimated_role: CritiqueRole | null;
+};
 
 export type OpponentActionResponse = {
   status: "ok" | "limited" | "rejected";

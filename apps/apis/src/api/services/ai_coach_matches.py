@@ -1,6 +1,12 @@
+from collections.abc import Iterable
 from typing import Any
 
-from api.schemas.ai_coach import PracticeGame, PracticeSeries, PracticeTeam
+from api.schemas.ai_coach import (
+    PracticeDraftAction,
+    PracticeGame,
+    PracticeSeries,
+    PracticeTeam,
+)
 from api.services.grid_database import GridDatabase
 
 SERIES_LIMIT = 100  # Most recent series shown in the dropdown.
@@ -42,6 +48,16 @@ where g.series_id = %(series_id)s and g.valid
 order by g.game_number
 """
 
+# Left join: a missed ban has no champion, and must stay in the draft.
+DRAFTS_SQL = """
+select a.game_id, a.team_id, a.action, a.champion_id, c.name as champion_name
+from grid.draft_actions a
+join grid.games g on g.game_id = a.game_id
+left join grid.champions c on c.champion_id = a.champion_id
+where g.series_id = %(series_id)s and g.valid
+order by a.game_id, a.seq
+"""
+
 
 class AiCoachMatchesProvider(GridDatabase):
     """Series and games for the AI Rival Coach match picker, from Supabase."""
@@ -54,7 +70,13 @@ class AiCoachMatchesProvider(GridDatabase):
 
     def list_games(self, series_id: str) -> list[PracticeGame]:
         rows = self._query(GAMES_SQL, {"series_id": series_id})
-        return [build_game(row) for row in rows]
+        if not rows:
+            return []
+        actions = self._query(DRAFTS_SQL, {"series_id": series_id})
+        return [
+            build_game(row, [a for a in actions if a["game_id"] == row["game_id"]])
+            for row in rows
+        ]
 
 
 def build_series(row: dict[str, Any]) -> PracticeSeries:
@@ -71,8 +93,10 @@ def build_series(row: dict[str, Any]) -> PracticeSeries:
     )
 
 
-def build_game(row: dict[str, Any]) -> PracticeGame:
-    """One database row to one game, with team names when known."""
+def build_game(
+    row: dict[str, Any], actions: Iterable[dict[str, Any]] = ()
+) -> PracticeGame:
+    """One database row to one game, with its draft and the team names when known."""
     return PracticeGame(
         game_id=row["game_id"],
         game_number=row["game_number"],
@@ -80,6 +104,15 @@ def build_game(row: dict[str, Any]) -> PracticeGame:
         red=_team(row["red_team_id"], row["red_name"]),
         winner_team_id=row["winner_team_id"],
         started_at=row["started_at"],
+        draft=[
+            PracticeDraftAction(
+                kind=action["action"],
+                team_id=action["team_id"],
+                champion_id=action["champion_id"],
+                champion_name=action["champion_name"],
+            )
+            for action in actions
+        ],
     )
 
 
