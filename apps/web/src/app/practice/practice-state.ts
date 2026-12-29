@@ -1,5 +1,6 @@
 import type {
   ChampionCatalogItem,
+  CompletedGame,
   CritiquePick,
   CritiqueRequest,
   CritiqueRole,
@@ -8,38 +9,63 @@ import type {
   OpponentActionRequest,
   OpponentActionResponse,
   PracticeGame,
+  PracticeSeries,
   TeamId,
   TeamPools,
 } from "@/services/api";
 
 export const PRACTICE_ROLES: CritiqueRole[] = ["Top", "Jungle", "Mid", "Bot", "Support"];
+const PICKS_PER_GAME = 10;
 
 /** Who makes a move: the person practising, or the AI rival. */
 export type Drafter = "coach" | "rival";
 
 export type Turn = { side: GameSide; kind: DraftActionKind };
 
-/** One finished turn. Bans have no role, and a rival pick gets one from `withRivalRoles`. */
+export type Champion = { id: string; name: string };
+
+/** One finished turn. */
 export type Move = {
   drafter: Drafter;
   kind: DraftActionKind;
-  champion: { id: string; name: string };
+  champion: Champion;
+  /** The role the coach chose, for their own pick or a rival pick. `teamPicks` adds the estimates. */
   role: CritiqueRole | null;
+  /** The backend's estimate for a rival pick. Null when the role is unclear. */
+  estimatedRole?: CritiqueRole | null;
   reason: string;
+  /** The rival chose from very few recorded games. */
+  limited?: boolean;
+  /** The coach made this move for the rival. */
+  chosenByCoach?: boolean;
 };
+
+/** One earlier game of the match: the picks it locks, and what the data does not know about it. */
+export type EarlierGame = { gameNumber: number; picks: Champion[]; gap: string | null };
+
+/** A champion picked in two games of the match. */
+export type RepeatedPick = { name: string; gameNumbers: [number, number] };
 
 /** Everything a draft needs to know that does not change while it runs. */
 export type DraftContext = {
   coachSide: GameSide;
   coachTeamId: string;
   rivalTeamId: string;
-  gameNumber: number;
+  /** The recorded game being practised. */
+  game: PracticeGame;
   bestOf: number | null;
-  /** Null when a team has no recorded players. */
-  coachPools: TeamPools | null;
-  rivalPools: TeamPools | null;
+  /** The match's recorded games before this one. */
+  completedGames: PracticeGame[];
+  /** Every game number before this one, also when the data has no such game. */
+  earlierGames: EarlierGame[];
+  /** Set when the match was not Fearless. Then nothing is locked. */
+  repeatedPick: RepeatedPick | null;
+  lockedIds: Set<string>;
   catalog: ChampionCatalogItem[];
 };
+
+/** Null for a team without recorded players, or while its data is loading. */
+export type PlayerData = { coach: TeamPools | null; rival: TeamPools | null };
 
 function turns(kind: DraftActionKind, sides: string): Turn[] {
   return [...sides].map((side) => ({ side: side === "B" ? "blue" : "red", kind }));
@@ -53,19 +79,112 @@ export const DRAFT_TURNS: Turn[] = [
   ...turns("pick", "RBBR"),
 ];
 
+/** The champions both teams picked in a recorded game. */
+function recordedPicks(game: PracticeGame): Champion[] {
+  return game.draft.flatMap((action) =>
+    action.kind === "pick" && action.champion_id
+      ? [{ id: action.champion_id, name: action.champion_name ?? action.champion_id }]
+      : [],
+  );
+}
+
+/**
+ * GRID does not record whether a match was Fearless. A champion picked in two of its games proves
+ * that it was not.
+ */
+function findRepeatedPick(games: PracticeGame[]): RepeatedPick | null {
+  const firstGame = new Map<string, PracticeGame>();
+  for (const game of games) {
+    for (const { id, name } of recordedPicks(game)) {
+      const first = firstGame.get(id);
+      if (first && first !== game) return { name, gameNumbers: [first.game_number, game.game_number] };
+      firstGame.set(id, game);
+    }
+  }
+  return null;
+}
+
+function earlierGame(games: PracticeGame[], gameNumber: number): EarlierGame {
+  const game = games.find((item) => item.game_number === gameNumber);
+  const picks = game ? recordedPicks(game) : [];
+  const gap = !game
+    ? "This game is missing from the data, so its picks can't be locked."
+    : picks.length === 0
+      ? "No picks are recorded for this game, so none can be locked."
+      : picks.length < PICKS_PER_GAME
+        ? `Only ${picks.length} of ${PICKS_PER_GAME} picks are recorded. The others can't be locked.`
+        : null;
+  return { gameNumber, picks, gap };
+}
+
+/** `games` are all recorded games of the match, in order, with the selected `game` among them. */
+export function createContext(
+  series: Pick<PracticeSeries, "best_of" | "team_a" | "team_b">,
+  games: PracticeGame[],
+  game: PracticeGame,
+  coachTeamId: string,
+  catalog: ChampionCatalogItem[],
+): DraftContext {
+  const repeatedPick = findRepeatedPick(games);
+  const completedGames = games.filter((item) => item.game_number < game.game_number);
+  return {
+    coachSide: sideOf(game, coachTeamId),
+    coachTeamId,
+    rivalTeamId: series.team_a.team_id === coachTeamId ? series.team_b.team_id : series.team_a.team_id,
+    game,
+    bestOf: series.best_of,
+    completedGames,
+    earlierGames: Array.from({ length: game.game_number - 1 }, (_, index) => earlierGame(games, index + 1)),
+    repeatedPick,
+    lockedIds: new Set(repeatedPick ? [] : completedGames.flatMap(recordedPicks).map((champion) => champion.id)),
+    catalog,
+  };
+}
+
 /** The turn being played, or null when the draft is finished. */
 export function currentTurn(moves: Move[], coachSide: GameSide): (Turn & { drafter: Drafter }) | null {
   const turn = DRAFT_TURNS[moves.length];
   return turn ? { ...turn, drafter: turn.side === coachSide ? "coach" : "rival" } : null;
 }
 
-export function usedChampionIds(moves: Move[]): Set<string> {
-  return new Set(moves.map((move) => move.champion.id));
+/** Champions nobody can pick or ban any more: used in this draft, or locked by an earlier game. */
+export function unavailableChampionIds(moves: Move[], context: DraftContext): Set<string> {
+  return new Set([...context.lockedIds, ...moves.map((move) => move.champion.id)]);
+}
+
+/**
+ * A team's picks with the best-known role of each, or null when it is unclear. A role the coach set
+ * comes first, then the backend's estimates in pick order. Two picks never share a role.
+ */
+export function teamPicks(moves: Move[], drafter: Drafter): Move[] {
+  const picks = moves.filter((move) => move.drafter === drafter && move.kind === "pick");
+  const roles = picks.map((pick) => pick.role);
+  picks.forEach(({ estimatedRole }, index) => {
+    if (!roles[index] && estimatedRole && !roles.includes(estimatedRole)) roles[index] = estimatedRole;
+  });
+  // With five picks and four known roles, the last role is certain.
+  const open = PRACTICE_ROLES.filter((role) => !roles.includes(role));
+  if (picks.length === PRACTICE_ROLES.length && open.length === 1) roles[roles.indexOf(null)] = open[0];
+  return picks.map((pick, index) => ({ ...pick, role: roles[index] }));
 }
 
 export function openRoles(moves: Move[], drafter: Drafter): CritiqueRole[] {
-  const filled = new Set(moves.filter((move) => move.drafter === drafter && move.kind === "pick").map((move) => move.role));
-  return PRACTICE_ROLES.filter((role) => !filled.has(role));
+  const picks = teamPicks(moves, drafter);
+  return PRACTICE_ROLES.filter((role) => !picks.some((pick) => pick.role === role));
+}
+
+/** Sets a rival pick's role by hand. Another pick the coach gave this role loses it. */
+export function setRivalRole(moves: Move[], championId: string, role: CritiqueRole): Move[] {
+  return moves.map((move) => {
+    if (move.drafter !== "rival" || move.kind !== "pick") return move;
+    if (move.champion.id === championId) return { ...move, role, estimatedRole: null };
+    return move.role === role ? { ...move, role: null } : move;
+  });
+}
+
+/** The first rival pick whose role the coach still has to set before the critique. */
+export function pickWithoutRole(moves: Move[]): Move | null {
+  return teamPicks(moves, "rival").find((pick) => !pick.role) ?? null;
 }
 
 /**
@@ -75,19 +194,19 @@ export function openRoles(moves: Move[], drafter: Drafter): CritiqueRole[] {
 export function suggestMove(
   moves: Move[],
   context: DraftContext,
+  players: PlayerData,
   kind: DraftActionKind,
   onlyRole: CritiqueRole | null = null,
 ): Move | null {
   const target: Drafter = kind === "pick" ? "coach" : "rival";
-  const pools = target === "coach" ? context.coachPools : context.rivalPools;
-  const used = usedChampionIds(moves);
+  const unavailable = unavailableChampionIds(moves, context);
   const roles = openRoles(moves, target).filter((role) => onlyRole === null || role === onlyRole);
 
-  const options = (pools?.players ?? []).flatMap((player) => {
+  const options = (players[target]?.players ?? []).flatMap((player) => {
     const role = roles.find((candidate) => candidate === player.role);
     if (!role) return [];
     return player.champions
-      .filter((record) => record.games > 0 && !used.has(record.champion_id))
+      .filter((record) => record.games > 0 && !unavailable.has(record.champion_id))
       .map((record) => ({ player, record, role }));
   });
   options.sort((a, b) => b.record.games - a.record.games || a.record.name.localeCompare(b.record.name));
@@ -103,6 +222,36 @@ export function suggestMove(
   };
 }
 
+/** The earlier games in the endpoint's shape. Teams are matched by ID, because they change sides. */
+function buildCompletedGames(context: DraftContext, coach: TeamId, rival: TeamId): CompletedGame[] {
+  const winners = context.completedGames.map(({ winner_team_id }): TeamId | null =>
+    winner_team_id === context.coachTeamId ? coach : winner_team_id === context.rivalTeamId ? rival : null,
+  );
+  const wins = (team: TeamId) => winners.filter((winner) => winner === team).length;
+  // The endpoint needs a winner, but does not use it to choose. An unknown one goes to the team with
+  // fewer wins, so the match does not look finished before this game.
+  winners.forEach((winner, index) => {
+    if (!winner) winners[index] = wins(coach) > wins(rival) ? rival : coach;
+  });
+  return context.completedGames.map((game, index) => ({
+    game_number: game.game_number,
+    winner: winners[index] ?? coach,
+    actions: game.draft.flatMap((action) =>
+      action.champion_id
+        ? [
+            {
+              kind: action.kind,
+              team_id: action.team_id === context.coachTeamId ? coach : rival,
+              champion_id: action.champion_id,
+              role: null,
+            },
+          ]
+        : [],
+    ),
+    team_sides: null,
+  }));
+}
+
 /** What `POST /ai-coach/opponent-action` needs for the rival's turn, or null when it is not the rival's turn. */
 export function buildOpponentRequest(moves: Move[], context: DraftContext): OpponentActionRequest | null {
   const turn = currentTurn(moves, context.coachSide);
@@ -110,24 +259,25 @@ export function buildOpponentRequest(moves: Move[], context: DraftContext): Oppo
   // Team A is always blue here.
   const coach: TeamId = context.coachSide === "blue" ? "team_a" : "team_b";
   const rival: TeamId = coach === "team_a" ? "team_b" : "team_a";
+  const gameNumber = context.game.game_number;
   return {
     series: {
       blue_team: coach === "team_a" ? context.coachTeamId : context.rivalTeamId,
       red_team: coach === "team_a" ? context.rivalTeamId : context.coachTeamId,
-      // The endpoint only accepts 3 or 5. The length makes no difference to Game 1.
-      best_of: context.bestOf === 5 ? 5 : 3,
-      fearless: true,
+      // The endpoint only accepts 3 or 5, and the data can be null or wrong.
+      best_of: context.bestOf === 3 && gameNumber <= 3 ? 3 : 5,
+      fearless: !context.repeatedPick,
     },
-    completed_games: [],
+    completed_games: buildCompletedGames(context, coach, rival),
     draft: {
-      game_number: context.gameNumber,
+      game_number: gameNumber,
       branch: "main",
       actions: moves.map((move) => ({
         kind: move.kind,
         team_id: move.drafter === "coach" ? coach : rival,
         champion_id: move.champion.id,
-        // Rival roles are our estimate, so the engine is left to work them out itself.
-        role: move.drafter === "coach" ? move.role : null,
+        // Only roles the coach set. The engine works out the rival's other roles itself.
+        role: move.role,
       })),
       team_sides: null,
     },
@@ -135,101 +285,73 @@ export function buildOpponentRequest(moves: Move[], context: DraftContext): Oppo
     kind: turn.kind,
     team_grid_id: context.rivalTeamId,
     user_grid_id: context.coachTeamId,
+    before_game_id: context.game.game_id,
   };
 }
 
-/** The endpoint's answer as a move. Throws a readable error when it gave no champion. */
-export function toRivalMove(response: OpponentActionResponse, kind: DraftActionKind): Move {
+/** The endpoint's answer as a move, or null when the rival has no move. */
+export function toRivalMove(response: OpponentActionResponse, kind: DraftActionKind): Move | null {
   const { choice, message, status } = response;
-  if (status === "rejected" || !choice) throw new Error(message ?? "The AI rival could not choose a champion.");
+  if (status === "rejected" || !choice) return null;
   return {
     drafter: "rival",
     kind,
     champion: { id: choice.champion_id, name: choice.name },
     role: null,
+    estimatedRole: kind === "pick" ? choice.estimated_role : null,
     reason: [...choice.reasons, message].filter(Boolean).join(" "),
+    limited: status === "limited",
   };
-}
-
-/**
- * Gives each rival pick its own role, because the endpoint does not return one. Uses the roles
- * the champion was recorded in, for the rival's players first and then the coach's.
- */
-export function withRivalRoles(moves: Move[], context: DraftContext): Move[] {
-  const picks = moves.filter((move) => move.drafter === "rival" && move.kind === "pick");
-  const gamesIn = (pools: TeamPools | null, championId: string, role: CritiqueRole) =>
-    (pools?.players ?? [])
-      .filter((player) => player.role === role)
-      .flatMap((player) => player.champions)
-      .filter((record) => record.champion_id === championId)
-      .reduce((total, record) => total + record.games, 0);
-  // Fitting every pick matters most, then the rival's own games, then the coach's.
-  const fit = (championId: string, role: CritiqueRole) => {
-    const own = gamesIn(context.rivalPools, championId, role);
-    const other = gamesIn(context.coachPools, championId, role);
-    return own || other ? 1_000_000 + own * 1000 + other : 0;
-  };
-
-  let best: { score: number; roles: CritiqueRole[] } = { score: -1, roles: [] };
-  function search(roles: CritiqueRole[], score: number) {
-    if (roles.length === picks.length) {
-      if (score > best.score) best = { score, roles };
-      return;
-    }
-    for (const role of PRACTICE_ROLES) {
-      if (!roles.includes(role)) search([...roles, role], score + fit(picks[roles.length].champion.id, role));
-    }
-  }
-  search([], 0);
-  return moves.map((move) => (picks.includes(move) ? { ...move, role: best.roles[picks.indexOf(move)] } : move));
 }
 
 /** Adds the coach's move. An illegal or out-of-turn move changes nothing. */
 export function playCoachMove(moves: Move[], move: Move, context: DraftContext): Move[] {
   const turn = currentTurn(moves, context.coachSide);
   if (turn?.drafter !== "coach" || turn.kind !== move.kind) return moves;
-  if (usedChampionIds(moves).has(move.champion.id)) return moves;
+  if (unavailableChampionIds(moves, context).has(move.champion.id)) return moves;
   if (move.kind === "pick" && (!move.role || !openRoles(moves, "coach").includes(move.role))) return moves;
   return [...moves, move];
 }
 
-/** Back to the coach's previous turn, removing the rival's replies too. */
+/** Adds the champion the coach chose for a rival that has no move. An illegal choice changes nothing. */
+export function playForRival(moves: Move[], champion: Champion, context: DraftContext): Move[] {
+  const turn = currentTurn(moves, context.coachSide);
+  if (turn?.drafter !== "rival" || unavailableChampionIds(moves, context).has(champion.id)) return moves;
+  const move: Move = { drafter: "rival", kind: turn.kind, champion, role: null, reason: "", chosenByCoach: true };
+  return [...moves, move];
+}
+
+/** Back to the coach's last choice, for their own team or for the rival, removing the rival's replies too. */
 export function undoCoachMove(moves: Move[]): Move[] {
-  const last = moves.findLastIndex((move) => move.drafter === "coach");
+  const last = moves.findLastIndex((move) => move.drafter === "coach" || move.chosenByCoach);
   return last === -1 ? moves : moves.slice(0, last);
 }
 
-/** The finished draft in the shape `POST /ai-coach/critique` expects, or null if it is not finished. Rival picks need roles. */
-export function buildCritiqueRequest(
-  moves: Move[],
-  game: Pick<PracticeGame, "game_id" | "game_number">,
-  coachTeamId: string,
-  rivalTeamId: string,
-): CritiqueRequest | null {
+/**
+ * The finished draft in the shape `POST /ai-coach/critique` expects. Null until both teams have five
+ * picks in five different roles.
+ */
+export function buildCritiqueRequest(moves: Move[], context: DraftContext): CritiqueRequest | null {
   if (moves.length < DRAFT_TURNS.length) return null;
+  if (openRoles(moves, "coach").length > 0 || openRoles(moves, "rival").length > 0) return null;
   const picks = (drafter: Drafter): CritiquePick[] =>
-    moves.flatMap((move) =>
-      move.drafter === drafter && move.kind === "pick" && move.role
-        ? [{ champion_id: move.champion.id, role: move.role }]
-        : [],
-    );
+    teamPicks(moves, drafter).flatMap(({ champion, role }) => (role ? [{ champion_id: champion.id, role }] : []));
   const bans = (drafter: Drafter): string[] =>
     moves.flatMap((move) => (move.drafter === drafter && move.kind === "ban" ? [move.champion.id] : []));
   return {
-    game_id: game.game_id,
-    game_number: game.game_number,
-    coach_team_id: coachTeamId,
-    opponent_team_id: rivalTeamId,
+    game_id: context.game.game_id,
+    game_number: context.game.game_number,
+    coach_team_id: context.coachTeamId,
+    opponent_team_id: context.rivalTeamId,
     coach_picks: picks("coach"),
     coach_bans: bans("coach"),
     opponent_picks: picks("rival"),
     opponent_bans: bans("rival"),
-    // Only Game 1 can be drafted for now, and it has no earlier picks to lock.
-    fearless_locked: [],
+    fearless_locked: [...context.lockedIds],
   };
 }
 
 /** The side a team had in this game; blue when the data does not say. */
-export function sideOf(game: PracticeGame, teamId: string): GameSide {
+export function sideOf(game: Pick<PracticeGame, "blue" | "red">, teamId: string): GameSide {
   return game.red?.team_id === teamId ? "red" : "blue";
 }

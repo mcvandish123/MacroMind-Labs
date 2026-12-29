@@ -5,8 +5,14 @@ Synthetic data only: no GRID files, no database, no Groq.
 
 from datetime import datetime
 
-from api.schemas.ai_coach import PracticeGame, PracticeSeries, PracticeTeam
+from api.schemas.ai_coach import (
+    PracticeDraftAction,
+    PracticeGame,
+    PracticeSeries,
+    PracticeTeam,
+)
 from api.services.ai_coach_matches import (
+    DRAFTS_SQL,
     GAMES_SQL,
     SERIES_SQL,
     AiCoachMatchesProvider,
@@ -47,17 +53,32 @@ def _game_row(**overrides):
     return row
 
 
+def _action_row(**overrides):
+    row = {
+        "game_id": "g1",
+        "team_id": "t1",
+        "action": "ban",
+        "champion_id": "c1",
+        "champion_name": "Champion One",
+    }
+    row.update(overrides)
+    return row
+
+
 class _RecordingMatchesProvider(AiCoachMatchesProvider):
-    def __init__(self, series_rows=None, game_rows=None):
+    def __init__(self, series_rows=None, game_rows=None, action_rows=None):
         super().__init__(None)
         self.series_rows = [_series_row()] if series_rows is None else series_rows
         self.game_rows = [_game_row()] if game_rows is None else game_rows
+        self.action_rows = [] if action_rows is None else action_rows
         self.calls = []
 
     def _query(self, sql, params=None):
         self.calls.append((sql, params))
         if sql == SERIES_SQL:
             return self.series_rows
+        if sql == DRAFTS_SQL:
+            return self.action_rows
         return self.game_rows
 
 
@@ -125,4 +146,60 @@ def test_provider_sends_expected_sql_parameters_and_builds_rows():
         (SERIES_SQL, {"team_id": None, "limit": 100}),
         (SERIES_SQL, {"team_id": "t1", "limit": 5}),
         (GAMES_SQL, {"series_id": "s1"}),
+        (DRAFTS_SQL, {"series_id": "s1"}),
     ]
+
+
+def test_list_games_gives_each_game_its_own_draft_in_order():
+    provider = _RecordingMatchesProvider(
+        game_rows=[_game_row(), _game_row(game_id="g2", game_number=2)],
+        action_rows=[
+            _action_row(),
+            _action_row(team_id="t2", action="pick", champion_id="c2"),
+            _action_row(game_id="g2", champion_id="c3"),
+            _action_row(game_id="g2", team_id="t2", champion_id="c1"),
+        ],
+    )
+
+    first, second = provider.list_games("s1")
+
+    assert [(a.kind, a.team_id, a.champion_id) for a in first.draft] == [
+        ("ban", "t1", "c1"),
+        ("pick", "t2", "c2"),
+    ]
+    assert [a.champion_id for a in second.draft] == ["c3", "c1"]
+    assert first.draft[0].champion_name == "Champion One"
+
+
+def test_a_missed_ban_stays_in_the_draft_without_a_champion():
+    provider = _RecordingMatchesProvider(
+        action_rows=[
+            _action_row(),
+            _action_row(team_id="t2", champion_id=None, champion_name=None),
+            _action_row(champion_id="c3"),
+        ]
+    )
+
+    [game] = provider.list_games("s1")
+
+    assert game.draft[1] == PracticeDraftAction(kind="ban", team_id="t2")
+    assert [a.champion_id for a in game.draft] == ["c1", None, "c3"]
+
+
+def test_a_game_without_a_recorded_draft_has_an_empty_one():
+    provider = _RecordingMatchesProvider(
+        game_rows=[_game_row(), _game_row(game_id="g2", game_number=2)],
+        action_rows=[_action_row(game_id="g2")],
+    )
+
+    first, second = provider.list_games("s1")
+
+    assert first.draft == []
+    assert len(second.draft) == 1
+
+
+def test_a_series_without_games_does_not_ask_for_drafts():
+    provider = _RecordingMatchesProvider(game_rows=[])
+
+    assert provider.list_games("s1") == []
+    assert provider.calls == [(GAMES_SQL, {"series_id": "s1"})]

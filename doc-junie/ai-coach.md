@@ -138,7 +138,17 @@
 - **Changed:** Kept the app's minimap, icons and fonts instead of the Figma's. The first draft version used simple rival rules in the browser; Arielle's engine replaced them. The page estimates each rival pick's role because the endpoint does not return one.
 - **Result:** Lint and 30 frontend tests pass; no backend changes. Checked in the browser against the real routes and engine with made-up data and a fake critique reply, not yet with Supabase, GRID data or Groq. Only Game 1 can be drafted, because no endpoint returns the drafts of earlier games. The production build still fails on three empty pages outside this work.
 - **Time saved:** ~
-- **PR:** [#27](https://github.com/mcvandish123/MacroMind-Labs/pull/27), [#33](https://github.com/mcvandish123/MacroMind-Labs/pull/33), Draft scenario PR pending
+- **PR:** [#27](https://github.com/mcvandish123/MacroMind-Labs/pull/27), [#33](https://github.com/mcvandish123/MacroMind-Labs/pull/33), [#36](https://github.com/mcvandish123/MacroMind-Labs/pull/36)
+
+### 2026-12-29 · Mark · AI Rival Coach: Games 2 to 5 and rival roles
+
+- **Tool:** Claude Code (Claude Opus 5.6)
+- **Asked:** Let coaches practise Games 2 to 5 with Fearless locks, use the backend's estimated rival roles, and remove the dead ends in the draft.
+- **Produced:** Locks for champions picked in earlier games, for both teams; a check for matches that weren't Fearless; a note for each earlier game that is missing or incomplete; a dropdown for "Role unclear" picks; choosing for a rival that has no move; messages for limited or missing data. The games endpoint now returns each game's picks and bans.
+- **Changed:** The backend's `estimated_role` replaced the page's own guess. After trying the page in the browser: better spacing in the role dropdowns, locked champions lined up by game, and clearer button text.
+- **Result:** Lint, 52 web tests and 299 backend tests pass. Nine made-up matches were tried in the browser, including a full Game 3 draft up to the critique. On real data, 8 drafts of Games 3 and 4 finished through the backend with no repeated or locked champion; that run also had changes that aren't in this branch. The page was not tried with real data, and `ruff` was not run. The production build still fails on three empty pages outside this work.
+- **Time saved:** ~
+- **PR:** branch `feature/ai-coach-practice-series`
 
 ### 2026-12-27 · Arielle · AI Rival Coach: Opponent draft engine (#34)
 

@@ -124,6 +124,15 @@ class PracticeSeries(BaseModel):
     games_played: int = Field(ge=1)
 
 
+class PracticeDraftAction(BaseModel):
+    """One recorded pick or ban. A missed ban has no champion."""
+
+    kind: Literal["pick", "ban"]
+    team_id: str = Field(min_length=1)
+    champion_id: str | None = None
+    champion_name: str | None = None
+
+
 class PracticeGame(BaseModel):
     """One game in the "Game" dropdown, for the selected series."""
 
@@ -133,3 +142,5 @@ class PracticeGame(BaseModel):
     red: PracticeTeam | None = None
     winner_team_id: str | None = None
     started_at: datetime | None = None
+    # In draft order. Empty when GRID has no draft for this game.
+    draft: list[PracticeDraftAction] = Field(default_factory=list)

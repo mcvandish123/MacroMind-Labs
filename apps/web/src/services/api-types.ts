@@ -206,6 +206,14 @@ export type PracticeSeries = {
   games_played: number;
 };
 
+/** One recorded pick or ban. A missed ban has no champion. */
+export type PracticeDraftAction = {
+  kind: "pick" | "ban";
+  team_id: string;
+  champion_id: string | null;
+  champion_name: string | null;
+};
+
 export type PracticeGame = {
   game_id: string;
   game_number: number;
@@ -213,6 +221,8 @@ export type PracticeGame = {
   red: PracticeTeam | null;
   winner_team_id: string | null;
   started_at: string | null;
+  /** In draft order. Empty when GRID has no draft for this game. */
+  draft: PracticeDraftAction[];
 };
 
 export type ComfortPick = {

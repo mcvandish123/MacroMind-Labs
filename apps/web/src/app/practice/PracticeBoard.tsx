@@ -12,12 +12,12 @@ import CritiquePanel from "./CritiquePanel";
 import DraftPanel from "./DraftPanel";
 import LoadError from "./LoadError";
 import Panel from "./Panel";
-import { buildCritiqueRequest, PRACTICE_ROLES, sideOf, withRivalRoles, type DraftContext } from "./practice-state";
+import { buildCritiqueRequest, createContext, PRACTICE_ROLES } from "./practice-state";
 import { seriesLabel } from "./practice-utils";
 import { EMPTY_BOX, FIELD_LABEL, GOLD_LABEL, SELECT, TEAL_LABEL } from "./styles";
 import TendenciesPanel from "./TendenciesPanel";
 import { useDraft } from "./use-draft";
-import { useLoad } from "./use-load";
+import { useLoad, type Loaded } from "./use-load";
 
 // The strategy board, laning map and chat stay disabled until the changes that make them work.
 const CARD_FILTERS = ["All cards", "Scenarios", "Lanes", "Items", "Analytics", "Docs"];
@@ -26,6 +26,12 @@ const QUICK_PROMPTS = ["Show a safer bot lane option", "Plan around their jungle
 // Stable functions, so useLoad only runs again when its key changes.
 const loadSeries = () => api.getPracticeSeries();
 const loadCatalog = () => api.getChampions();
+/** Null when the team has no recorded games. The backend answers 404 then, and trying again would not help. */
+const loadPools = (teamId: string) =>
+  api.getTeamPools(teamId).catch((error: unknown) => {
+    if (error instanceof Error && error.message.startsWith("API 404:")) return null;
+    throw error;
+  });
 
 export default function PracticeBoard() {
   const [seriesId, setSeriesId] = useState("");
@@ -147,6 +153,7 @@ export default function PracticeBoard() {
           <PracticeSession
             coachTeamId={coachTeamId}
             game={game}
+            games={games}
             key={`${seriesId}:${coachTeamId}:${game?.game_id ?? ""}`}
             series={series}
           />
@@ -169,54 +176,44 @@ export default function PracticeBoard() {
 function PracticeSession({
   coachTeamId,
   game,
+  games,
   series,
 }: {
   coachTeamId: string;
   game: PracticeGame | null;
+  /** Every recorded game of the match, because earlier games lock champions. */
+  games: Loaded<PracticeGame[]>;
   series: PracticeSeries | null;
 }) {
-  const rivalTeamId = series
-    ? series.team_a.team_id === coachTeamId
-      ? series.team_b.team_id
-      : series.team_a.team_id
-    : null;
-  // Later games need the earlier games' drafts, which the backend does not return yet.
-  const playable = game?.game_number === 1;
-  const catalog = useLoad(playable ? "champions" : null, loadCatalog);
-  const coachPools = useLoad(playable ? coachTeamId : null, api.getTeamPools);
-  const rivalPools = useLoad(playable ? rivalTeamId : null, api.getTeamPools);
-  const tendencies = useLoad(rivalTeamId, api.getOpponentTendencies);
+  const coachesTeamA = series?.team_a.team_id === coachTeamId;
+  const coachTeam = (coachesTeamA ? series?.team_a : series?.team_b) ?? null;
+  const rivalTeam = (coachesTeamA ? series?.team_b : series?.team_a) ?? null;
+  const catalog = useLoad(game ? "champions" : null, loadCatalog);
+  // Player pools only add suggestions, so the draft starts without waiting for them.
+  const coachPools = useLoad(game && coachTeam ? coachTeam.team_id : null, loadPools);
+  const rivalPools = useLoad(game && rivalTeam ? rivalTeam.team_id : null, loadPools);
+  const tendencies = useLoad(rivalTeam?.team_id ?? null, api.getOpponentTendencies);
 
-  const poolsLoading = coachPools.loading || rivalPools.loading;
-  const context = useMemo<DraftContext | null>(() => {
-    // Player pools only add suggestions and roles, so the draft can start without them.
-    if (!game || !playable || !series || !rivalTeamId || !catalog.data?.champions.length || poolsLoading) return null;
-    return {
-      coachSide: sideOf(game, coachTeamId),
-      coachTeamId,
-      rivalTeamId,
-      gameNumber: game.game_number,
-      bestOf: series.best_of,
-      coachPools: coachPools.data,
-      rivalPools: rivalPools.data,
-      catalog: catalog.data.champions,
-    };
-  }, [catalog.data, coachPools.data, coachTeamId, game, playable, poolsLoading, rivalPools.data, rivalTeamId, series]);
-
+  const context = useMemo(
+    () =>
+      series && games.data && game && catalog.data?.champions.length
+        ? createContext(series, games.data, game, coachTeamId, catalog.data.champions)
+        : null,
+    [catalog.data, coachTeamId, game, games.data, series],
+  );
   const draft = useDraft(context);
-  const moves = useMemo(() => (context ? withRivalRoles(draft.moves, context) : []), [context, draft.moves]);
-  const critiqueRequest = game && rivalTeamId ? buildCritiqueRequest(moves, game, coachTeamId, rivalTeamId) : null;
+  const critiqueRequest = context ? buildCritiqueRequest(draft.moves, context) : null;
 
   const notice = catalog.error ? (
     <LoadError message={catalog.error} onRetry={catalog.retry} />
   ) : (
     <p className="text-sm text-slate-400" role="status">
-      {!game
-        ? "Choose a match to start drafting."
-        : !playable
-          ? "The AI rival can only draft Game 1 for now. Later games need the drafts of the games before them."
-          : catalog.loading || poolsLoading
-            ? "Loading champions and player data…"
+      {games.loading
+        ? "Loading the games of this match…"
+        : !game
+          ? "Choose a match to start drafting."
+          : catalog.loading
+            ? "Loading champions…"
             : (catalog.data?.message ?? "The champion list is empty.")}
     </p>
   );
@@ -224,12 +221,11 @@ function PracticeSession({
   return (
     <div className="min-w-0 space-y-6">
       <DraftPanel
+        coach={{ name: coachTeam?.name ?? "", pools: coachPools }}
         context={context}
-        error={draft.error}
-        moves={moves}
+        draft={draft}
         notice={notice}
-        onMovesChange={draft.setMoves}
-        onRetry={draft.retry}
+        rival={{ name: rivalTeam?.name ?? "", pools: rivalPools }}
       />
       <StrategyBoard />
       <div className="grid gap-6 md:grid-cols-2">
