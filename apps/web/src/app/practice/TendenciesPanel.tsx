@@ -26,12 +26,18 @@ export default function TendenciesPanel({ tendencies }: { tendencies: Loaded<Opp
       </ol>
       <div className="mt-4 space-y-3 text-sm leading-6 text-slate-400">
         {loading ? (
-          <p role="status">Loading the opponent&apos;s past games. The first load can take a while…</p>
+          <p role="status">Loading the opponent&apos;s past games…</p>
         ) : error ? (
           <LoadError message={error} onRetry={retry} />
+        ) : data?.status === "unavailable" ? (
+          <LoadError message={data.message ?? "Scouting data is unavailable right now."} onRetry={retry} />
+        ) : data?.status === "insufficient_data" ? (
+          <p>{data.message}</p>
         ) : data ? (
           <>
-            <p>{data.message ?? data.insight ?? "There are not enough games to compare Game 1 to Game 5."}</p>
+            <p>{data.insight ?? "There are not enough games to compare Game 1 to Game 5."}</p>
+            {/* Says how many games were left out, when there are any. */}
+            {data.message ? <p className="text-xs">{data.message}</p> : null}
             {data.comfort_picks.length > 0 ? (
               <ul aria-label="Comfort picks" className="flex flex-wrap gap-1.5">
                 {data.comfort_picks.map((pick) => {

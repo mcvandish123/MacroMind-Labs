@@ -40,9 +40,12 @@ def build_tendencies(
         return OpponentTendencies(
             status="unavailable", message=UNAVAILABLE_MESSAGE, **base
         )
+    left_out = _left_out_note(overall)
     if overall.pick_confidence.tier == "insufficient_data":
         return OpponentTendencies(
-            status="insufficient_data", message=INSUFFICIENT_DATA_MESSAGE, **base
+            status="insufficient_data",
+            message=" ".join(filter(None, [INSUFFICIENT_DATA_MESSAGE, left_out])),
+            **base,
         )
 
     comfort, source = _choose_comfort_picks(overall, pools)
@@ -55,8 +58,21 @@ def build_tendencies(
         comfort_source=source,
         by_game=bars,
         insight=_insight(bars),
+        message=left_out,
         **base,
     )
+
+
+def _left_out_note(overall: ScoutingReport) -> str | None:
+    """Says how many of the team's games are not counted, or None when all of them are."""
+    coverage = overall.coverage
+    left_out = coverage.partial_draft_games + coverage.missing_draft_games
+    if left_out == 0:
+        return None
+    total = left_out + coverage.complete_draft_games
+    games = "game" if total == 1 else "games"
+    was = "was" if left_out == 1 else "were"
+    return f"{left_out} of {total} {games} had no full draft and {was} left out."
 
 
 def _choose_comfort_picks(
