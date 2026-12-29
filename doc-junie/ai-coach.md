@@ -200,6 +200,16 @@
 - **Time saved:** ~
 - **PR:** #34
 
+### 2026-12-29 · Mark · AI Rival Coach: Fearless backtest
+
+- **Tool:** Claude Code (Claude Opus 5.6)
+- **Asked:** Test the AI rival on more matches confirmed as Fearless, and compare it fairly with "most popular champion".
+- **Produced:** `scripts/fearless_events.json` with 35 tournaments and their official sources (LoL Esports articles, and PDFs from Riot's rulebook library, `competitiveops.riotgames.com`); match selection by tournament and date; results by game number with a margin of error; never-offered counts; a repeated-champion warning; 19 new test cases.
+- **Changed:** A test showed that event names with a long dash were not matched, so the name comparison was corrected. The extra day after a tournament no longer extends the user's own `--to` date.
+- **Result:** 314 backend tests pass on made-up data. First real run, 150 games from 49 matches: the team's real choice was in the rival's top 3 for 23.9% of picks ("most popular": 18.6%) and 31.6% of bans ("most popular": 23.7%). `ruff` was not run.
+- **Time saved:** ~
+- **PR:** branch `feature/ai-coach-backtest`
+
 ### 2026-12-29 · Arielle · AI Rival Coach: Estimated opponent roles (#40)
 
 - **Tool:** Junie in PyCharm (JetBrains AI Ultimate)
