@@ -55,6 +55,8 @@ def _report(
     pick_denominator=None,
     team_id="opponent",
     team_name="Beta",
+    partial=0,
+    missing=0,
 ):
     denominator = sample_size if pick_denominator is None else pick_denominator
     return ScoutingReport(
@@ -76,8 +78,8 @@ def _report(
             unavailable_series=0,
             partial_series=0,
             complete_draft_games=sample_size,
-            partial_draft_games=0,
-            missing_draft_games=0,
+            partial_draft_games=partial,
+            missing_draft_games=missing,
             games_without_dates=0,
             games_without_side=0,
             games_without_pre_game_score=0,
@@ -478,6 +480,43 @@ def test_insight_is_none_when_reliable_bars_have_equal_usage():
     result = build_tendencies(overall, {1: same_usage, 2: same_usage})
 
     assert result.insight is None
+
+
+def test_message_says_how_many_games_were_left_out_next_to_the_insight():
+    overall = _report(picks=_comfort_game_picks(8), sample_size=37, partial=2, missing=1)
+    by_game = {
+        1: _report(picks=_comfort_game_picks(8)),
+        2: _report(picks=_comfort_game_picks(4)),
+    }
+
+    result = build_tendencies(overall, by_game)
+
+    assert result.status == "ok"
+    assert result.message == "3 of 40 games had no full draft and were left out."
+    assert result.insight == (
+        "Comfort-pick usage is highest in Game 1 (80%) and lowest in Game 2 (40%)."
+    )
+
+
+def test_message_for_one_left_out_game_is_singular():
+    result = build_tendencies(_report(sample_size=9, missing=1), {})
+
+    assert result.message == "1 of 10 games had no full draft and was left out."
+
+
+def test_message_is_empty_when_every_game_counts():
+    assert build_tendencies(_report(), {}).message is None
+
+
+def test_too_few_games_message_also_says_what_was_left_out():
+    overall = _report(tier="insufficient_data", sample_size=0, partial=1)
+
+    result = build_tendencies(overall, {})
+
+    assert result.status == "insufficient_data"
+    assert result.message == (
+        f"{INSUFFICIENT_DATA_MESSAGE} 1 of 1 game had no full draft and was left out."
+    )
 
 
 class _StubScouting:

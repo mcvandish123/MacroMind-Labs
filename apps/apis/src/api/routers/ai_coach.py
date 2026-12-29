@@ -24,6 +24,7 @@ from api.services.ai_coach_opponent import DraftHistoryProvider, choose_action
 from api.services.ai_coach_tendencies import get_opponent_tendencies
 from api.services.grid_database import GridDatabaseError
 from api.services.player_pools import PlayerPoolsProvider
+from api.services.scouting_database import ScoutingDatabaseProvider
 from api.services.scouting_stats import ScoutingStatsService
 
 logger = logging.getLogger(__name__)
@@ -40,7 +41,20 @@ def get_draft_history_provider() -> DraftHistoryProvider:
     return DraftHistoryProvider(settings.database_url)
 
 
-ScoutingService = Annotated[ScoutingStatsService, Depends(get_scouting_stats_service)]
+@lru_cache(maxsize=1)
+def get_database_scouting_service() -> ScoutingStatsService:
+    # One shared instance, so the games are loaded once and then reused.
+    return ScoutingStatsService(ScoutingDatabaseProvider(settings.database_url))
+
+
+def get_coach_scouting_service(
+    files_service: Annotated[ScoutingStatsService, Depends(get_scouting_stats_service)],
+) -> ScoutingStatsService:
+    """The database when there is one, because the GRID files take minutes to load."""
+    return get_database_scouting_service() if settings.database_url else files_service
+
+
+ScoutingService = Annotated[ScoutingStatsService, Depends(get_coach_scouting_service)]
 PoolsProvider = Annotated[PlayerPoolsProvider, Depends(get_player_pools_provider)]
 MatchesProvider = Annotated[AiCoachMatchesProvider, Depends(get_matches_provider)]
 HistoryProvider = Annotated[DraftHistoryProvider, Depends(get_draft_history_provider)]
@@ -53,7 +67,10 @@ def get_tendencies(
     team_id: TeamIdQuery, service: ScoutingService, pools: PoolsProvider
 ) -> OpponentTendencies:
     """Comfort-pick usage by game number for one team for the Opponent Tendencies Chart"""
-    return get_opponent_tendencies(team_id, service, pools)
+    try:
+        return get_opponent_tendencies(team_id, service, pools)
+    except GridDatabaseError as error:
+        raise _database_unavailable(error) from error
 
 
 @router.post("/critique", response_model=CritiqueResult)
@@ -63,7 +80,10 @@ def post_critique(
     pools: PoolsProvider,
 ) -> CritiqueResult:
     """Critique a finished practice draft. Every point cites facts from GRID data."""
-    return critique_draft(request, pools, scouting)
+    try:
+        return critique_draft(request, pools, scouting)
+    except GridDatabaseError as error:
+        raise _database_unavailable(error) from error
 
 
 @router.post("/opponent-action", response_model=OpponentActionResponse)

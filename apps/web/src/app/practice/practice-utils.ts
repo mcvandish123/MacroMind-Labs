@@ -14,6 +14,12 @@ export function seriesLabel(series: PracticeSeries): string {
     .join(" · ");
 }
 
+// Messages the backend writes for developers, in words for a coach.
+const PLAIN_MESSAGES: Record<string, string> = {
+  "DATABASE_URL is not set.": "The server is not connected to the match data yet. This needs to be set up first.",
+  "The GRID database could not be read.": "The match data could not be read. Try again in a moment.",
+};
+
 /** Turns a failed API call into a sentence a coach can read. */
 export function errorMessage(error: unknown): string {
   const text = error instanceof Error ? error.message : "";
@@ -22,9 +28,11 @@ export function errorMessage(error: unknown): string {
   if (!match) return text && !(error instanceof TypeError) ? text : "The MacroMind server could not be reached.";
   try {
     const detail = (JSON.parse(match[2]) as { detail?: unknown }).detail;
-    if (typeof detail === "string") return detail;
+    if (typeof detail === "string") return PLAIN_MESSAGES[detail] ?? detail;
   } catch {
-    // Not JSON: use the general message below.
+    // Not JSON: use a general message below.
   }
-  return `The server returned an error (${match[1]}).`;
+  return Number(match[1]) < 500
+    ? "The server did not accept this request. Check your choices and try again."
+    : "Something went wrong on the server. Try again in a moment.";
 }

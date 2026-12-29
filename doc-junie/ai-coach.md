@@ -120,6 +120,16 @@
 - **Time saved:** ~
 - **PR:** #29
 
+### 2026-12-29 · Mark · AI Rival Coach: Scouting data from Supabase
+
+- **Tool:** Claude Code (Claude Opus 5.6)
+- **Asked:** Load the AI Coach's scouting data quickly, show how complete it is, and make loading errors clear.
+- **Produced:** `services/scouting_database.py`, which reads past games from Supabase for tendencies and the critique (without a database, the GRID files are still used); a note that says how many games had no full draft; plain error messages and "Try again"; tests that compare the database with the GRID files.
+- **Changed:** After the first version, one endpoint test was made stricter. No wrong behaviour was found in the checks.
+- **Result:** 356 backend and 41 web tests pass, and lint is clean. On a made-up backend, the coach and the Scout Report gave the same numbers for six teams, and tendencies appeared without the 20-second file wait. On real data, the first load took about 4 seconds, against 95 seconds for the files. 31 of 44 teams get identical tendencies from both; for 8 teams the numbers differ, because Supabase has 17 games whose files the loader rejects as broken. `ruff` was not run.
+- **Time saved:** ~
+- **PR:** branch `feature/ai-coach-scouting-data`
+
 ### 2026-12-25 · Arielle · AI Rival Coach: Endpoints and comfort picks (#32)
 
 - **Tool:** Claude (claude.ai chat, Claude Opus 5.5)
