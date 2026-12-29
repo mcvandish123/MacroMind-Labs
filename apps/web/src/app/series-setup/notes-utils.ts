@@ -1,4 +1,4 @@
-// Helpers for coach notes: checklists, @role tags, version diffs and search.
+// Helpers for coach notes: checklists, version diffs and search.
 
 export const NOTES_MAX = 5000;
 
@@ -7,7 +7,6 @@ export const PLAYER_TAGS = ["@Top", "@Jungle", "@Mid", "@Bot", "@Support", "@Tea
 export type PlayerTag = (typeof PLAYER_TAGS)[number];
 
 const CHECKLIST = /^(\s*)- \[( |x|X)\] (.*)$/;
-const TAG = /@(Top|Jungle|Mid|Bot|Support|Team)\b/gi;
 
 export type NoteLine =
   | { kind: "check"; index: number; done: boolean; text: string }
@@ -22,50 +21,9 @@ export function parseLines(notes: string): NoteLine[] {
   });
 }
 
-/** Tick or untick the checklist item on line `index`. */
-export function toggleChecklistLine(notes: string, index: number): string {
-  const lines = notes.split("\n");
-  const match = lines[index]?.match(CHECKLIST);
-  if (!match) return notes;
-  lines[index] = `${match[1]}- [${match[2] === " " ? "x" : " "}] ${match[3]}`;
-  return lines.join("\n");
-}
-
 export function checklistProgress(notes: string): { done: number; total: number } {
   const items = parseLines(notes).filter((line) => line.kind === "check");
   return { done: items.filter((line) => line.kind === "check" && line.done).length, total: items.length };
-}
-
-/** How many lines mention each tag. */
-export function tagCounts(notes: string): Map<PlayerTag, number> {
-  const counts = new Map<PlayerTag, number>();
-  for (const line of notes.split("\n")) {
-    const seen = new Set<PlayerTag>();
-    for (const match of line.matchAll(TAG)) {
-      const tag = PLAYER_TAGS.find((t) => t.toLowerCase() === match[0].toLowerCase());
-      if (tag) seen.add(tag);
-    }
-    for (const tag of seen) counts.set(tag, (counts.get(tag) ?? 0) + 1);
-  }
-  return counts;
-}
-
-export function lineHasTag(line: string, tag: PlayerTag): boolean {
-  return new RegExp(`${tag}\\b`, "i").test(line);
-}
-
-/** Splits text into plain parts and @tags, for highlighting. */
-export function splitTags(text: string): { text: string; tag: boolean }[] {
-  const parts: { text: string; tag: boolean }[] = [];
-  let last = 0;
-  for (const match of text.matchAll(TAG)) {
-    const start = match.index ?? 0;
-    if (start > last) parts.push({ text: text.slice(last, start), tag: false });
-    parts.push({ text: match[0], tag: true });
-    last = start + match[0].length;
-  }
-  if (last < text.length) parts.push({ text: text.slice(last), tag: false });
-  return parts;
 }
 
 export type DiffLine = { kind: "same" | "added" | "removed"; text: string };

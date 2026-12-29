@@ -55,8 +55,8 @@ function ToolButton({
     <button
       aria-label={label}
       aria-pressed={active}
-      className={`flex h-9 w-8 items-center justify-center rounded-md transition focus-visible:outline-2 focus-visible:outline-amber-300 disabled:cursor-not-allowed disabled:opacity-35 ${
-        active ? "bg-teal-400 text-[#04202a]" : "bg-[#111b2e] text-slate-200 hover:bg-[#1a2740] hover:text-white"
+      className={`flex h-9 w-8 items-center justify-center rounded-md transition focus-visible:outline-2 focus-visible:outline-[#C8AA6E] disabled:cursor-not-allowed disabled:opacity-35 ${
+        active ? "border border-[#0AC8B9] bg-[#0AC8B9] text-[#04202a]" : "border border-[#785A28]/70 bg-[#091428] text-[#F0E6D2] hover:border-[#C8AA6E] hover:bg-[#785A28]/30"
       }`}
       disabled={disabled}
       onClick={onClick}
@@ -70,7 +70,7 @@ function ToolButton({
   );
 }
 
-const divider = <span aria-hidden="true" className="mx-0.5 h-6 w-px bg-slate-700" />;
+const divider = <span aria-hidden="true" className="mx-0.5 h-6 w-px bg-[#785A28]" />;
 
 type MapToolbarProps = {
   series: SeriesSetup;
@@ -153,11 +153,11 @@ export default function MapToolbar({
 
   return (
     <div className="mt-3 space-y-2">
-      <div aria-label="Map tools" className="flex flex-wrap items-center gap-1 rounded-lg border border-amber-200/25 bg-[#050b16] p-2" role="toolbar">
+      <div aria-label="Map tools" className="flex flex-wrap items-center gap-1 rounded-md border border-[#785A28] bg-[#010A13] p-2" role="toolbar">
         <ToolButton active={tool.kind === "pan"} icon="pan" label="Pan" onClick={() => onToolChange({ kind: "pan" })} />
         <ToolButton active={tool.kind === "move"} disabled={editingLocked} icon="move" label="Move and select" onClick={() => onToolChange({ kind: "move" })} />
         <ToolButton disabled={zoom <= 1} icon="zoomOut" label="Zoom out" onClick={onZoomOut} />
-        <span className="w-10 text-center text-[11px] tabular-nums text-slate-400">{Math.round(zoom * 100)}%</span>
+        <span className="w-10 text-center text-[11px] tabular-nums text-[#A09B8C]">{Math.round(zoom * 100)}%</span>
         <ToolButton disabled={zoom >= 3} icon="zoomIn" label="Zoom in" onClick={onZoomIn} />
         <ToolButton disabled={zoom === 1} icon="fit" label="Fit map" onClick={onFit} />
         {divider}
@@ -197,12 +197,12 @@ export default function MapToolbar({
 
       {showTeamPicker && !editingLocked ? (
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
-          <span className="text-slate-500">Team</span>
+          <span className="text-[#A09B8C]">Team</span>
           {(["team_a", "team_b"] as TeamId[]).map((team) => (
             <button
               aria-pressed={activeTeam === team}
-              className={`rounded-full border px-3 py-1 font-semibold transition ${
-                activeTeam === team ? "border-amber-300 bg-amber-300/15 text-amber-100" : "border-slate-700 text-slate-300 hover:border-slate-500"
+              className={`rounded-sm border px-3 py-1 font-semibold transition ${
+                activeTeam === team ? "border-[#C8AA6E] bg-[#785A28]/40 text-[#F0E6D2]" : "border-[#785A28]/70 text-[#F0E6D2]/85 hover:border-[#C8AA6E]"
               }`}
               key={team}
               onClick={() => {
@@ -219,8 +219,8 @@ export default function MapToolbar({
           {tool.kind === "draw" ? (
             <button
               aria-pressed={tool.team === null}
-              className={`rounded-full border px-3 py-1 font-semibold transition ${
-                tool.team === null ? "border-amber-300 bg-amber-300/15 text-amber-100" : "border-slate-700 text-amber-200 hover:border-slate-500"
+              className={`rounded-sm border px-3 py-1 font-semibold transition ${
+                tool.team === null ? "border-[#C8AA6E] bg-[#785A28]/40 text-[#F0E6D2]" : "border-[#785A28]/70 text-[#C8AA6E] hover:border-[#C8AA6E]"
               }`}
               onClick={() => onToolChange({ kind: "draw", team: null })}
               type="button"
@@ -230,7 +230,7 @@ export default function MapToolbar({
           ) : null}
           {tool.kind === "place-champion" ? (
             <>
-              <span className="ml-2 text-slate-500">Role</span>
+              <span className="ml-2 text-[#A09B8C]">Role</span>
               {MAP_ROLES.map((role) => {
                 const placed = Boolean(findChampion(elements, tool.team, role));
                 return (
@@ -238,7 +238,7 @@ export default function MapToolbar({
                     aria-label={`${placed ? "Move" : "Place"} ${teamName(series, tool.team)} ${role}`}
                     aria-pressed={tool.role === role}
                     className={`rounded border px-2 py-1 font-semibold transition ${
-                      tool.role === role ? "border-teal-300 bg-teal-400/15 text-teal-100" : "border-slate-700 text-slate-300 hover:border-slate-500"
+                      tool.role === role ? "border-[#0AC8B9] bg-[#0AC8B9]/15 text-[#F0E6D2]" : "border-[#785A28]/70 text-[#F0E6D2]/85 hover:border-[#C8AA6E]"
                     } ${placed && tool.role !== role ? "opacity-60" : ""}`}
                     key={role}
                     onClick={() => {
@@ -257,7 +257,7 @@ export default function MapToolbar({
         </div>
       ) : null}
 
-      <p className="text-[11px] text-slate-400">{hint}</p>
+      <p className="text-[11px] text-[#A09B8C]">{hint}</p>
     </div>
   );
 }

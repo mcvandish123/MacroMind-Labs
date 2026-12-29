@@ -24,7 +24,7 @@ type TimelineBarProps = {
 };
 
 const input =
-  "rounded border border-slate-700 bg-[#050d19] px-2 py-1 text-[11px] text-white outline-none focus:border-amber-300 disabled:opacity-50";
+  "rounded border border-[#785A28]/70 bg-[#010A13] px-2 py-1 text-[11px] text-[#F0E6D2] outline-none focus:border-[#C8AA6E] disabled:opacity-50";
 
 export default function TimelineBar({
   steps,
@@ -74,13 +74,13 @@ export default function TimelineBar({
   const at = active?.time ?? null;
 
   return (
-    <div className="mt-3 rounded-lg border border-slate-700/70 bg-[#071122] p-3">
+    <div className="mt-3 rounded-md border border-[#785A28] bg-[#091428] p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-slate-400">Timeline</span>
+        <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-[#A09B8C]">Timeline</span>
         <button
           aria-pressed={activeStepId === null}
-          className={`rounded-full border px-2.5 py-0.5 text-[11px] ${
-            activeStepId === null ? "border-teal-300 bg-teal-400/15 text-teal-100" : "border-slate-700 text-slate-300 hover:border-slate-500"
+          className={`rounded-sm border px-2.5 py-0.5 text-[11px] ${
+            activeStepId === null ? "border-[#0AC8B9] bg-[#0AC8B9]/15 text-[#F0E6D2]" : "border-[#785A28]/70 text-[#F0E6D2]/85 hover:border-[#C8AA6E]"
           }`}
           disabled={playing}
           onClick={() => onSelect(null)}
@@ -91,8 +91,8 @@ export default function TimelineBar({
         {steps.map((step) => (
           <button
             aria-pressed={step.id === activeStepId}
-            className={`rounded-full border px-2.5 py-0.5 text-[11px] ${
-              step.id === activeStepId ? "border-teal-300 bg-teal-400/15 text-teal-100" : "border-slate-700 text-slate-300 hover:border-slate-500"
+            className={`rounded-sm border px-2.5 py-0.5 text-[11px] ${
+              step.id === activeStepId ? "border-[#0AC8B9] bg-[#0AC8B9]/15 text-[#F0E6D2]" : "border-[#785A28]/70 text-[#F0E6D2]/85 hover:border-[#C8AA6E]"
             }`}
             disabled={playing}
             key={step.id}
@@ -105,7 +105,7 @@ export default function TimelineBar({
         ))}
         {steps.length ? (
           <button
-            className="ml-auto rounded border border-teal-400/50 px-2 py-0.5 text-[11px] text-teal-200 hover:bg-teal-400/10"
+            className="ml-auto rounded border border-[#0AC8B9]/60 px-2 py-0.5 text-[11px] text-[#0AC8B9] hover:bg-[#0AC8B9]/10"
             onClick={playing ? onStop : onPlay}
             type="button"
           >
@@ -116,7 +116,7 @@ export default function TimelineBar({
 
       {active && editing ? (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
-          <span className="text-slate-400">Editing step</span>
+          <span className="text-[#A09B8C]">Editing step</span>
           <input
             aria-label="Step time"
             className={`${input} w-16 font-mono`}
@@ -172,7 +172,7 @@ export default function TimelineBar({
             value={newLabel}
           />
           <button
-            className="rounded border border-amber-300/50 px-2 py-1 text-amber-100 hover:bg-amber-300/10 disabled:opacity-40"
+            className="rounded border border-[#785A28] px-2 py-1 text-[#F0E6D2] hover:bg-[#785A28]/30 disabled:opacity-40"
             disabled={disabled}
             title="Copies the map you see now into a new step"
             type="submit"
@@ -182,28 +182,28 @@ export default function TimelineBar({
           {error ? <span className="w-full text-rose-300">{error}</span> : null}
         </form>
       ) : (
-        <p className="mt-2 text-[11px] text-slate-500">A scenario can have up to {MAX_STEPS} steps.</p>
+        <p className="mt-2 text-[11px] text-[#A09B8C]">A scenario can have up to {MAX_STEPS} steps.</p>
       )}
 
       {/* Objective timers relative to the selected step's time. */}
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-800 pt-2 text-[11px]">
-        <span className="text-slate-400">{at === null ? "Objectives first spawn:" : `At ${formatClock(at)}:`}</span>
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[#785A28]/50 pt-2 text-[11px]">
+        <span className="text-[#A09B8C]">{at === null ? "Objectives first spawn:" : `At ${formatClock(at)}:`}</span>
         {timers.map((timer) => (
-          <span className={at !== null && at >= timer.spawn ? "text-amber-200" : "text-slate-300"} key={timer.name}>
+          <span className={at !== null && at >= timer.spawn ? "text-[#C8AA6E]" : "text-[#F0E6D2]/85"} key={timer.name}>
             {timer.name}{" "}
             <span className="font-mono">
               {at === null ? formatClock(timer.spawn) : at >= timer.spawn ? "up" : `in ${formatClock(timer.spawn - at)}`}
             </span>
           </span>
         ))}
-        <button className="ml-auto text-slate-400 hover:text-white hover:underline" onClick={() => setEditingTimers((open) => !open)} type="button">
+        <button className="ml-auto text-[#A09B8C] hover:text-[#F0E6D2] hover:underline" onClick={() => setEditingTimers((open) => !open)} type="button">
           {editingTimers ? "Done" : "Edit timers"}
         </button>
       </div>
       {editingTimers ? (
         <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
           {timers.map((timer, index) => (
-            <label className="flex items-center gap-1 text-slate-300" key={timer.name}>
+            <label className="flex items-center gap-1 text-[#F0E6D2]/85" key={timer.name}>
               {timer.name}
               <input
                 className={`${input} w-14 font-mono`}
@@ -219,7 +219,7 @@ export default function TimelineBar({
               />
             </label>
           ))}
-          <span className="w-full text-slate-500">Set these to the current patch. They are saved in this browser.</span>
+          <span className="w-full text-[#A09B8C]">Set these to the current patch. They are saved in this browser.</span>
         </div>
       ) : null}
     </div>
