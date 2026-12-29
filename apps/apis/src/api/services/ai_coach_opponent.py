@@ -14,6 +14,7 @@ from api.schemas.ai_coach_opponent import (
 from api.schemas.planner import ActionKind, ActionValidationRequest, DraftAction
 from api.services.draft_rules import validate_action
 from api.services.grid_database import GridDatabase
+from api.services.scouting_stats import MINIMUM_CONFIDENCE_SAMPLE
 
 ROLES = ("Top", "Jungle", "Mid", "Bot", "Support")
 TEAM_WINDOW = 40  # a team's most recent games
@@ -103,7 +104,7 @@ def build_history(games, actions, players, champions) -> History:
 
 @dataclass
 class TeamContext:
-    games: int
+    games: int  # games with a recorded draft
     # (kind, first_phase) -> champion -> games in which the team did that
     habits: dict[tuple[str, bool], Counter]
     # role -> (champion counts, games) for the player in that role in the latest lineup
@@ -114,13 +115,16 @@ class TeamContext:
 class Context:
     team: TeamContext
     user: TeamContext
-    meta_games: int
+    meta_games: int  # games with a recorded draft
     meta: dict[str, Counter]  # kind -> champion -> games
-    roles: dict[str, set[str]]  # champion -> roles it is normally played in
+    # champion -> roles it is normally played in; needs MINIMUM_CONFIDENCE_SAMPLE
+    roles: dict[str, set[str]]
+    played: dict[str, Counter]  # champion -> role -> games, however few
 
 
 def _team_context(games: list[Game], team_id: str) -> TeamContext:
-    recent = [g for g in games if team_id in g.team_ids][-TEAM_WINDOW:]
+    team_games = [g for g in games if team_id in g.team_ids]
+    recent = [g for g in team_games if g.actions][-TEAM_WINDOW:]
     habits: dict[tuple[str, bool], Counter] = defaultdict(Counter)
     for game in recent:
         seen: Counter = Counter()
@@ -132,7 +136,7 @@ def _team_context(games: list[Game], team_id: str) -> TeamContext:
     lineup: dict[
         str, str
     ] = {}  # role -> player, from the latest game that has that role
-    for game in reversed(recent):
+    for game in reversed(team_games[-TEAM_WINDOW:]):  # a game needs no draft for this
         for team, player, role, _ in game.players:
             if (
                 team == team_id
@@ -158,7 +162,7 @@ def _team_context(games: list[Game], team_id: str) -> TeamContext:
 
 def build_context(games: list[Game], team_id: str, user_id: str) -> Context:
     """Summarize history. Pass only games played before the draft being predicted."""
-    recent = games[-META_WINDOW:]
+    recent = [g for g in games if g.actions][-META_WINDOW:]
     meta: dict[str, Counter] = {"pick": Counter(), "ban": Counter()}
     for game in recent:
         for _, kind, champion in game.actions:
@@ -172,6 +176,7 @@ def build_context(games: list[Game], team_id: str, user_id: str) -> Context:
     roles = {
         champion: {r for r, n in counts.items() if n / counts.total() >= ROLE_SHARE}
         for champion, counts in played.items()
+        if counts.total() >= MINIMUM_CONFIDENCE_SAMPLE
     }
     return Context(
         _team_context(games, team_id),
@@ -179,6 +184,7 @@ def build_context(games: list[Game], team_id: str, user_id: str) -> Context:
         len(recent),
         meta,
         roles,
+        played,
     )
 
 
@@ -299,18 +305,61 @@ def rank(
     return sorted(options, key=lambda o: (-o.score, o.champion_id))
 
 
+def _guess(
+    context: Context,
+    names: dict[str, str],
+    kind: ActionKind,
+    taken: set[str],
+    team_picks: list[tuple[str, str | None]],
+    user_picks: list[tuple[str, str | None]],
+) -> list[OpponentOption]:
+    """Unused champions for when `rank` finds none: those seen in an open role first."""
+    open_roles = _open_roles(context, team_picks if kind == "pick" else user_picks)
+
+    def order(champion: str) -> tuple[bool, int, str]:
+        played = context.played.get(champion, Counter())
+        roles = context.roles.get(champion) or set(played)
+        return not roles & open_roles, -played.total(), champion
+
+    return [
+        OpponentOption(
+            champion_id=champion,
+            name=names[champion],
+            score=0,
+            reasons=[f"No recorded games support this {kind}. It is a guess."],
+            estimated_role=(
+                _estimate_role(context, champion, team_picks)
+                if kind == "pick"
+                else None
+            ),
+        )
+        for champion in sorted(names.keys() - taken, key=order)
+    ]
+
+
+def _games_before(games: list[Game], game_id: str | None) -> list[Game]:
+    """Games that started before this one; all games if it is not in the history."""
+    start = next((g.started_at for g in games if g.game_id == game_id), None)
+    return games if start is None else [g for g in games if g.started_at < start]
+
+
 def choose_action(
     request: OpponentActionRequest, history: History
 ) -> OpponentActionResponse:
     actions = request.draft.actions
-    taken = {a.champion_id for a in actions}
-    if request.series.fearless:
-        taken |= {
-            a.champion_id
-            for g in request.completed_games
-            for a in g.actions
-            if a.kind == "pick"
-        }
+    # Earlier games only lock champions; their drafts may have gaps in the data.
+    locks = {
+        a.champion_id
+        for g in request.completed_games
+        for a in g.actions
+        if a.kind == "pick" and request.series.fearless
+    }
+    if any(a.kind == "pick" and a.champion_id in locks for a in actions):
+        return OpponentActionResponse(
+            status="rejected",
+            message="The current draft has a champion picked in an earlier game.",
+        )
+    taken = locks | {a.champion_id for a in actions}
 
     def picks(ours: bool) -> list[tuple[str, str | None]]:
         return [
@@ -319,30 +368,38 @@ def choose_action(
             if a.kind == "pick" and (a.team_id == request.team_id) == ours
         ]
 
-    context = build_context(history.games, request.team_grid_id, request.user_grid_id)
+    context = build_context(
+        _games_before(history.games, request.before_game_id),
+        request.team_grid_id,
+        request.user_grid_id,
+    )
+    turn = (context, history.names, request.kind, taken, picks(True), picks(False))
     options = rank(
-        context,
-        history.names,
-        request.kind,
-        taken,
-        picks(True),
-        picks(False),
+        *turn,
         sum(a.kind == request.kind and a.team_id == request.team_id for a in actions),
     )[:TOP_K]
+    guessed = not options
+    if guessed:
+        options = _guess(*turn)[:TOP_K]
     if not options:
         return OpponentActionResponse(
             status="rejected", message="No legal champion was found."
         )
 
-    choice = random.Random(request.seed).choices(
-        options, weights=[o.score for o in options]
-    )[0]
-    # The planner's own rules have the last word (history, turn limits, finished series).
+    # Guesses have no scores to weigh, so the first one is taken.
+    choice = (
+        options[0]
+        if guessed
+        else random.Random(request.seed).choices(
+            options, weights=[o.score for o in options]
+        )[0]
+    )
+    # The planner's own rules have the last word on the current draft. They also check
+    # earlier games, so the draft is sent as a first game; the locks are handled above.
     result = validate_action(
         ActionValidationRequest(
             series=request.series,
-            completed_games=request.completed_games,
-            draft=request.draft,
+            draft=request.draft.model_copy(update={"game_number": 1}),
             action=DraftAction(
                 kind=request.kind,
                 team_id=request.team_id,
@@ -356,12 +413,14 @@ def choose_action(
         )
 
     games = context.team.games
-    limited = games < MIN_GAMES
+    message = None
+    if guessed:
+        message = "No recorded games support this choice; treat it as a guess."
+    elif games < MIN_GAMES:
+        message = f"Only {games} games for this team; treat the choice as a guess."
     return OpponentActionResponse(
-        status="limited" if limited else "ok",
+        status="limited" if message else "ok",
         choice=choice,
         options=options,
-        message=f"Only {games} games for this team; treat the choice as a guess."
-        if limited
-        else None,
+        message=message,
     )

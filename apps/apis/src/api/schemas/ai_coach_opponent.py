@@ -14,6 +14,7 @@ class OpponentActionRequest(BaseModel):
     kind: ActionKind
     team_grid_id: str  # GRID team the engine imitates
     user_grid_id: str  # GRID team of the person practicing
+    before_game_id: str | None = None  # GRID game being practiced; hides later ones
     seed: int | None = None
 
 
