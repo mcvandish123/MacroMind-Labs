@@ -1,0 +1,388 @@
+{
+  "about": [
+    "Tournaments that an official Riot Games or LoL Esports source confirms as Fearless Draft.",
+    "event_names: how the tournament can be written in match data. Second-tier leagues are never matched.",
+    "dates 'window': no exact official dates were found, so the entry covers the time between two international events.",
+    "part: only this part was Fearless in effect. Best-of-one matches are always left out by the script."
+  ],
+  "events": [
+    {
+      "name": "LCK Cup 2025",
+      "event_names": [
+        "LCK",
+        "League of Legends Champions Korea"
+      ],
+      "start": "2025-01-15",
+      "end": "2025-03-09",
+      "dates": "window",
+      "source": "https://lolesports.com/en-US/news/lol-esports-in-2025"
+    },
+    {
+      "name": "LPL Split 1 2025",
+      "event_names": [
+        "LPL",
+        "League of Legends Pro League"
+      ],
+      "start": "2025-01-12",
+      "end": "2025-03-09",
+      "dates": "window",
+      "source": "https://lolesports.com/en-US/news/lol-esports-in-2025"
+    },
+    {
+      "name": "LCP Split 1 2025",
+      "event_names": [
+        "LCP",
+        "League of Legends Championship Pacific"
+      ],
+      "start": "2025-01-17",
+      "end": "2025-03-09",
+      "dates": "window",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news/0b3fa772ef1927784d2599c70f0303053c2d60ca.pdf"
+    },
+    {
+      "name": "LEC Winter 2025",
+      "event_names": [
+        "LEC",
+        "League of Legends EMEA Championship"
+      ],
+      "start": "2025-02-15",
+      "end": "2025-03-02",
+      "part": "Playoffs only: the regular season is best-of-one",
+      "source": "https://lolesports.com/en-GB/news/2025-lec-winter-split-primer"
+    },
+    {
+      "name": "LTA Split 1 2025",
+      "event_names": [
+        "LTA",
+        "League of Legends Championship of The Americas"
+      ],
+      "start": "2025-01-25",
+      "end": "2025-02-23",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/e046a0f7f15ebc5c1f81dbdfb903eda55afa659d.pdf"
+    },
+    {
+      "name": "First Stand 2025",
+      "event_names": [
+        "First Stand",
+        "FST"
+      ],
+      "start": "2025-03-10",
+      "end": "2025-03-16",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news/1696c93dc7040eba9f6194668d3402dcb8b74dca.pdf"
+    },
+    {
+      "name": "LCK Split 2 2025",
+      "event_names": [
+        "LCK",
+        "League of Legends Champions Korea"
+      ],
+      "start": "2025-03-17",
+      "end": "2025-06-26",
+      "dates": "window",
+      "source": "https://lolesports.com/en-US/news/fearless-draft-takes-over-2025"
+    },
+    {
+      "name": "LPL Split 2 2025",
+      "event_names": [
+        "LPL",
+        "League of Legends Pro League"
+      ],
+      "start": "2025-03-17",
+      "end": "2025-06-26",
+      "dates": "window",
+      "source": "https://lolesports.com/en-US/news/fearless-draft-takes-over-2025"
+    },
+    {
+      "name": "LCP Split 2 2025",
+      "event_names": [
+        "LCP",
+        "League of Legends Championship Pacific"
+      ],
+      "start": "2025-03-17",
+      "end": "2025-06-26",
+      "dates": "window",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news/0b3fa772ef1927784d2599c70f0303053c2d60ca.pdf"
+    },
+    {
+      "name": "LEC Spring 2025",
+      "event_names": [
+        "LEC",
+        "League of Legends EMEA Championship"
+      ],
+      "start": "2025-03-29",
+      "end": "2025-06-08",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/6292aac1777b5977c5b5f72db94894147b9aa3e7.pdf"
+    },
+    {
+      "name": "LTA Split 2 2025",
+      "event_names": [
+        "LTA",
+        "League of Legends Championship of The Americas"
+      ],
+      "start": "2025-04-05",
+      "end": "2025-06-08",
+      "part": "Best-of-three and best-of-five matches",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/e046a0f7f15ebc5c1f81dbdfb903eda55afa659d.pdf"
+    },
+    {
+      "name": "MSI 2025",
+      "event_names": [
+        "MSI",
+        "Mid-Season Invitational",
+        "Mid-Seasonal Invitational"
+      ],
+      "start": "2025-06-27",
+      "end": "2025-07-12",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/8104de6fdde5c325d7c4e562c916c0e36c60a901.pdf"
+    },
+    {
+      "name": "LCK Split 3 2025",
+      "event_names": [
+        "LCK",
+        "League of Legends Champions Korea"
+      ],
+      "start": "2025-07-13",
+      "end": "2025-10-13",
+      "dates": "window",
+      "source": "https://lolesports.com/en-US/news/fearless-draft-takes-over-2025"
+    },
+    {
+      "name": "LPL Split 3 2025",
+      "event_names": [
+        "LPL",
+        "League of Legends Pro League"
+      ],
+      "start": "2025-07-13",
+      "end": "2025-10-13",
+      "dates": "window",
+      "source": "https://lolesports.com/en-US/news/fearless-draft-takes-over-2025"
+    },
+    {
+      "name": "LCP Split 3 2025",
+      "event_names": [
+        "LCP",
+        "League of Legends Championship Pacific"
+      ],
+      "start": "2025-07-13",
+      "end": "2025-10-13",
+      "dates": "window",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news/0b3fa772ef1927784d2599c70f0303053c2d60ca.pdf"
+    },
+    {
+      "name": "LEC Summer 2025",
+      "event_names": [
+        "LEC",
+        "League of Legends EMEA Championship"
+      ],
+      "start": "2025-07-13",
+      "end": "2025-10-13",
+      "dates": "window",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/6292aac1777b5977c5b5f72db94894147b9aa3e7.pdf"
+    },
+    {
+      "name": "LTA Split 3 2025",
+      "event_names": [
+        "LTA",
+        "League of Legends Championship of The Americas"
+      ],
+      "start": "2025-07-26",
+      "end": "2025-09-28",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/e046a0f7f15ebc5c1f81dbdfb903eda55afa659d.pdf"
+    },
+    {
+      "name": "Worlds 2025",
+      "event_names": [
+        "Worlds",
+        "World Championship"
+      ],
+      "start": "2025-10-14",
+      "end": "2025-11-09",
+      "part": "Best-of-three and best-of-five matches",
+      "source": "https://lolesports.com/en-US/news/fearless-draft-takes-over-2025"
+    },
+    {
+      "name": "LCK Cup 2026",
+      "event_names": [
+        "LCK",
+        "League of Legends Champions Korea"
+      ],
+      "start": "2026-01-14",
+      "end": "2026-03-15",
+      "dates": "window",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/b5e4819daa2793425433910ca02b1c479b2f15a3.pdf"
+    },
+    {
+      "name": "LCP Split 1 2026",
+      "event_names": [
+        "LCP",
+        "League of Legends Championship Pacific"
+      ],
+      "start": "2026-01-16",
+      "end": "2026-03-01",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/bf8226fa46a3a55a65c3377b77ca041170d1e4f9.pdf"
+    },
+    {
+      "name": "LEC Versus 2026",
+      "event_names": [
+        "LEC",
+        "League of Legends EMEA Championship"
+      ],
+      "start": "2026-01-17",
+      "end": "2026-03-15",
+      "dates": "window",
+      "part": "Playoffs only: the regular season is best-of-one",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/0f4dfef1847940147e991c54e9228f6dbe2787b6.pdf"
+    },
+    {
+      "name": "CBLOL Cup 2026",
+      "event_names": [
+        "CBLOL",
+        "Campeonato Brasileiro de League of Legends"
+      ],
+      "start": "2026-01-17",
+      "end": "2026-03-15",
+      "dates": "window",
+      "part": "Play-in and playoffs: the regular season is best-of-one",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/a60c9e10fae66add0916a3e3c99aff5463707f43.pdf"
+    },
+    {
+      "name": "LCS Lock-In 2026",
+      "event_names": [
+        "LCS",
+        "League of Legends Championship Series",
+        "League Championship Series"
+      ],
+      "start": "2026-01-24",
+      "end": "2026-03-01",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/0064217ac83ff739c294fd98b1a20caf094a4688.pdf"
+    },
+    {
+      "name": "First Stand 2026",
+      "event_names": [
+        "First Stand",
+        "FST"
+      ],
+      "start": "2026-03-16",
+      "end": "2026-03-22",
+      "source": "https://lolesports.com/en-US/news/season-start-2026-lol-esports"
+    },
+    {
+      "name": "LCK Split 2 2026",
+      "event_names": [
+        "LCK",
+        "League of Legends Champions Korea"
+      ],
+      "start": "2026-03-23",
+      "end": "2026-06-27",
+      "dates": "window",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/b5e4819daa2793425433910ca02b1c479b2f15a3.pdf"
+    },
+    {
+      "name": "LCP Split 2 2026",
+      "event_names": [
+        "LCP",
+        "League of Legends Championship Pacific"
+      ],
+      "start": "2026-04-04",
+      "end": "2026-06-07",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/bf8226fa46a3a55a65c3377b77ca041170d1e4f9.pdf"
+    },
+    {
+      "name": "LEC Spring 2026",
+      "event_names": [
+        "LEC",
+        "League of Legends EMEA Championship"
+      ],
+      "start": "2026-03-28",
+      "end": "2026-06-07",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/0f4dfef1847940147e991c54e9228f6dbe2787b6.pdf"
+    },
+    {
+      "name": "LCS Spring 2026",
+      "event_names": [
+        "LCS",
+        "League of Legends Championship Series",
+        "League Championship Series"
+      ],
+      "start": "2026-04-04",
+      "end": "2026-06-14",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/0064217ac83ff739c294fd98b1a20caf094a4688.pdf"
+    },
+    {
+      "name": "CBLOL Split 2 2026",
+      "event_names": [
+        "CBLOL",
+        "Campeonato Brasileiro de League of Legends"
+      ],
+      "start": "2026-03-23",
+      "end": "2026-06-27",
+      "dates": "window",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/a60c9e10fae66add0916a3e3c99aff5463707f43.pdf"
+    },
+    {
+      "name": "MSI 2026",
+      "event_names": [
+        "MSI",
+        "Mid-Season Invitational",
+        "Mid-Seasonal Invitational"
+      ],
+      "start": "2026-06-28",
+      "end": "2026-07-12",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/7487705ee4449ee59d163b4f92577127d6dbc365.pdf"
+    },
+    {
+      "name": "LCK Split 3 2026",
+      "event_names": [
+        "LCK",
+        "League of Legends Champions Korea"
+      ],
+      "start": "2026-07-13",
+      "end": "2026-10-14",
+      "dates": "window",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/b5e4819daa2793425433910ca02b1c479b2f15a3.pdf"
+    },
+    {
+      "name": "LCP Split 3 2026",
+      "event_names": [
+        "LCP",
+        "League of Legends Championship Pacific"
+      ],
+      "start": "2026-07-24",
+      "end": "2026-08-30",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/bf8226fa46a3a55a65c3377b77ca041170d1e4f9.pdf"
+    },
+    {
+      "name": "LEC Summer 2026",
+      "event_names": [
+        "LEC",
+        "League of Legends EMEA Championship"
+      ],
+      "start": "2026-07-24",
+      "end": "2026-09-20",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/0f4dfef1847940147e991c54e9228f6dbe2787b6.pdf"
+    },
+    {
+      "name": "LCS Summer 2026",
+      "event_names": [
+        "LCS",
+        "League of Legends Championship Series",
+        "League Championship Series"
+      ],
+      "start": "2026-07-25",
+      "end": "2026-10-14",
+      "dates": "window",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/0064217ac83ff739c294fd98b1a20caf094a4688.pdf"
+    },
+    {
+      "name": "CBLOL Split 3 2026",
+      "event_names": [
+        "CBLOL",
+        "Campeonato Brasileiro de League of Legends"
+      ],
+      "start": "2026-07-13",
+      "end": "2026-10-14",
+      "dates": "window",
+      "source": "https://cdn.sanity.io/files/dsfx7636/news_live/a60c9e10fae66add0916a3e3c99aff5463707f43.pdf"
+    }
+  ]
+}
