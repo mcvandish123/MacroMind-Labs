@@ -19,18 +19,21 @@ import {
   type ScenarioRunResult,
   type ScenarioStep,
   type SeriesSetup,
+  type SeriesGridTeams,
   type SeriesSetupCreate,
   type TeamId,
 } from "@/services/api";
+import { ChampionSquare } from "@/features/champion-assets/ChampionArt";
 import { getChampionArt } from "@/features/champion-assets/champion-assets";
 import championManifest from "@/features/champion-assets/champion-manifest.json";
 
+import ChampionPicker from "../series-planner/components/ChampionPicker";
 import { matchGridTeam } from "../series-planner/planner-state";
-import CompareView from "./components/CompareView";
 import MapEditor, { clampView, DEFAULT_VIEW, type MapOverlayLabel, type MapView } from "./components/MapEditor";
 import MapToolbar from "./components/MapToolbar";
 import NotesPanel, { type NotesDoc, type NotesSource, type NotesTab } from "./components/NotesPanel";
 import ResultsPanel from "./components/ResultsPanel";
+import ScenariosModal from "./components/ScenariosModal";
 import SeriesSettingsForm from "./components/SeriesSettingsForm";
 import StrategyPanel from "./components/StrategyPanel";
 import TimelineBar from "./components/TimelineBar";
@@ -58,7 +61,9 @@ import {
   teamName,
 } from "./setup-state";
 import { applyStrategy, type ExecutionStrategy, strategyNotes } from "./strategies";
+import { BUTTON_GOLD, BUTTON_OUTLINE, BUTTON_TEAL, chip, FIELD, FIELD_SM, HEADING, INSET, PANEL } from "./theme";
 import { useSeriesNotes } from "./use-series-notes";
+import { lato } from "@/features/scouting/fonts";
 
 type SeriesSetupBoardProps = {
   initialSeriesId: number | null;
@@ -72,7 +77,13 @@ const UNDO_LIMIT = 50;
 const ZOOM_STEP = 0.25;
 const TIMERS_KEY = "series-setup-objective-timers";
 
-const CHAMPION_NAMES = championManifest.champions.map((champion) => champion.name);
+// Every champion, from the bundled Data Dragon list, so the picker works without GRID.
+const ALL_CHAMPIONS: ChampionCatalogItem[] = championManifest.champions.map((champion) => ({
+  id: champion.id,
+  name: champion.name,
+  portrait_url: null,
+  role: null,
+}));
 
 type OverlayState = {
   on: boolean;
@@ -126,7 +137,7 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
   const [notesHistory, setNotesHistory] = useState<NoteVersion[] | null>(null);
   const [notesTab, setNotesTab] = useState("scenario");
   const [runCaption, setRunCaption] = useState<string | null>(null);
-  const [comparing, setComparing] = useState(false);
+  const [scenariosOpen, setScenariosOpen] = useState(false);
   const [overlay, setOverlay] = useState<OverlayState>({ on: false, team: "team_b", labels: {}, loading: false });
   const [plannerDraft, setPlannerDraft] = useState<PlannerDraft | null>(null);
   const [catalog, setCatalog] = useState<ChampionCatalogItem[]>([]);
@@ -198,8 +209,17 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
       try {
         const [loaded, loadedScenarios] = await Promise.all([api.getSeriesSetup(id), api.listScenarios(id)]);
         setSeries(loaded);
-        setScenarios(loadedScenarios);
-        openScenario(null);
+        // There is always a scenario open, so every map tool works straight away.
+        const latest = [...loadedScenarios].sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
+        if (latest) {
+          setScenarios(loadedScenarios);
+          openScenario(latest);
+        } else {
+          const created = await api.createScenario(loaded.id);
+          setScenarios([created]);
+          setSeries({ ...loaded, scenario_count: 1 });
+          openScenario(created);
+        }
         setOverlay((current) => ({ ...current, on: false, labels: {} }));
         // Planner picks fill champion icons; both are optional.
         api.getPlannerDraft(id).then(setPlannerDraft).catch(() => setPlannerDraft(null));
@@ -248,22 +268,27 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
     setScenarios((list) => list.map((scenario) => (scenario.id === updated.id ? updated : scenario)));
   }
 
-  async function handleSettingsSubmit(values: Required<SeriesSetupCreate>) {
+  async function handleSettingsSubmit(values: Required<SeriesSetupCreate>, gridTeams: SeriesGridTeams) {
     setSavingSettings(true);
     setFeedback(null);
     try {
+      let saved = series ? await api.updateSeriesSetup(series.id, values) : await api.createSeriesSetup(values);
+      // Store the chosen GRID teams too, so the overlay and the Planner pools find them.
+      if (saved.team_a_grid_id !== gridTeams.team_a_grid_id || saved.team_b_grid_id !== gridTeams.team_b_grid_id) {
+        const withIds = await api.setSeriesGridTeams(saved.id, gridTeams);
+        saved = { ...saved, team_a_grid_id: withIds.team_a_grid_id, team_b_grid_id: withIds.team_b_grid_id };
+      }
+      setOverlay((current) => ({ ...current, on: false, labels: {} }));
       if (series) {
-        const updated = await api.updateSeriesSetup(series.id, values);
-        setSeries(updated);
+        setSeries(saved);
         setEditingSettings(false);
-        setFeedback({ kind: "success", message: "Series settings saved." });
       } else {
-        const created = await api.createSeriesSetup(values);
-        setSeries(created);
-        setScenarios([]);
-        openScenario(null);
-        window.history.replaceState(null, "", `/series-setup?seriesId=${created.id}`);
-        setFeedback({ kind: "success", message: `Series #${created.id} created. Add a scenario to start planning.` });
+        // A new series opens with its first scenario, so the map tools work right away.
+        const created = await api.createScenario(saved.id);
+        setSeries({ ...saved, scenario_count: 1 });
+        setScenarios([created]);
+        openScenario(created);
+        window.history.replaceState(null, "", `/series-setup?seriesId=${saved.id}`);
       }
     } catch (error) {
       setFeedback({ kind: "error", message: errorMessage(error, "Could not save the series.") });
@@ -282,6 +307,7 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
       setScenarios((list) => [...list, created]);
       openScenario(created);
       setSeries((current) => (current ? { ...current, scenario_count: current.scenario_count + 1 } : current));
+      setScenariosOpen(false);
     } catch (error) {
       setFeedback({ kind: "error", message: errorMessage(error, "Could not add a scenario.") });
     } finally {
@@ -301,6 +327,7 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
     if (scenario.id === activeId) return;
     if (!confirmLeaveScenario()) return;
     openScenario(scenario);
+    setScenariosOpen(false);
   }
 
   async function handleSave() {
@@ -366,15 +393,24 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
     }
   }
 
-  async function handleDeleteScenario() {
-    if (!series || !activeScenario) return;
-    if (!window.confirm(`Delete “${activeScenario.name}”?`)) return;
+  async function handleDeleteScenario(target: MapScenario) {
+    if (!series) return;
+    if (!window.confirm(`Delete “${target.name}”? Its map, timeline and notes are removed.`)) return;
     setBusy("delete");
     try {
-      await api.deleteScenario(series.id, activeScenario.id);
-      setScenarios((list) => list.filter((scenario) => scenario.id !== activeScenario.id));
-      setSeries((current) => (current ? { ...current, scenario_count: Math.max(0, current.scenario_count - 1) } : current));
-      openScenario(null);
+      await api.deleteScenario(series.id, target.id);
+      const rest = scenarios.filter((scenario) => scenario.id !== target.id);
+      if (rest.length === 0) {
+        // Never leave the series without a scenario: start a fresh one.
+        const created = await api.createScenario(series.id);
+        setScenarios([created]);
+        setSeries((current) => (current ? { ...current, scenario_count: 1 } : current));
+        openScenario(created);
+      } else {
+        setScenarios(rest);
+        setSeries((current) => (current ? { ...current, scenario_count: rest.length } : current));
+        if (target.id === activeId) openScenario([...rest].sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0]);
+      }
     } catch (error) {
       setFeedback({ kind: "error", message: errorMessage(error, "Could not delete the scenario.") });
     } finally {
@@ -470,29 +506,33 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
 
   // --- duplicate, compare, overlay, planner link, export ---------------------------
 
-  async function handleDuplicate() {
-    if (!series || !activeScenario) return;
-    if (dirty && activeScenario.saved_at && !window.confirm("The copy includes your unsaved changes. The original keeps its last save. Continue?")) {
+  async function handleDuplicate(source: MapScenario) {
+    if (!series) return;
+    const isOpen = source.id === activeId;
+    // The open scenario is copied as it is on screen; any other one as last saved.
+    if (isOpen && (dirty || notesDirty) && source.saved_at && !window.confirm("The copy includes your unsaved changes. The original keeps its last save. Continue?")) {
       return;
     }
     setBusy("add");
     setFeedback(null);
     try {
       const body = {
-        name: `${workingName.trim() || activeScenario.name} (copy)`.slice(0, 60),
-        elements: workingElements,
-        steps: workingSteps,
-        game_type: workingGameType,
-        team_a_style: activeScenario.team_a_style,
-        team_b_style: activeScenario.team_b_style,
+        name: `${(isOpen ? workingName.trim() : "") || source.name} (copy)`.slice(0, 60),
+        elements: isOpen ? workingElements : source.elements,
+        steps: isOpen ? workingSteps : (source.steps ?? []),
+        game_type: isOpen ? workingGameType : source.game_type,
+        team_a_style: source.team_a_style,
+        team_b_style: source.team_b_style,
       };
       const created = await api.createScenario(series.id, body);
-      // Save it straight away so the copy counts as saved (and can be compared).
+      // Save it straight away so the copy counts as saved.
       const copy = await api.saveScenario(series.id, created.id, body);
-      const withNotes = notes.trim() ? await api.updateScenarioNotes(series.id, copy.id, notes) : copy;
+      const copiedNotes = isOpen ? notes : source.notes;
+      const withNotes = copiedNotes.trim() ? await api.updateScenarioNotes(series.id, copy.id, copiedNotes) : copy;
       setScenarios((list) => [...list, withNotes]);
       setSeries((current) => (current ? { ...current, scenario_count: current.scenario_count + 1 } : current));
       openScenario(withNotes);
+      setScenariosOpen(false);
     } catch (error) {
       setFeedback({ kind: "error", message: errorMessage(error, "Could not duplicate the scenario.") });
     } finally {
@@ -677,7 +717,6 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
               .map((element) => `📍 ${element.label}`)),
           ].join("\n"),
           onOpen: () => {
-            setComparing(false);
             handleSelectScenario(scenario);
             setNotesTab("scenario");
           },
@@ -694,15 +733,17 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
   // --- render -----------------------------------------------------------------
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(ellipse_at_top,_#0f2040_0%,_#050d19_60%)] text-slate-200">
+    <main className={`${lato.className} min-h-screen bg-[radial-gradient(ellipse_at_top,_#0c1e2b_0%,_#010A13_62%)] text-[#F0E6D2]`}>
       <NavBar current="prep-day" seriesId={series?.id ?? null} />
 
       <div className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:py-8">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="font-display text-2xl font-bold uppercase tracking-[0.12em] text-amber-100 sm:text-3xl">Series Setup</h1>
-            <p className="mt-1 text-xs text-slate-400">
-              Create the series, then sketch map scenarios and run them before draft prep.
+            <h1 className="font-display text-[28px] font-bold uppercase leading-tight tracking-[0.12em] text-[#F0E6D2] sm:text-[32px]">Series Setup</h1>
+            <p className="mt-1 text-xs text-[#A09B8C]">
+              {series
+                ? `${series.blue_team} vs ${series.red_team} · Best of ${series.best_of}${series.fearless ? " · Fearless" : ""}`
+                : "Create the series, then sketch map scenarios and run them before draft prep."}
             </p>
           </div>
           <PrepDayTabs current="series-setup" seriesId={series?.id ?? null} />
@@ -710,7 +751,7 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
             <div className="flex flex-wrap items-center gap-2">
               {!editingSettings ? (
                 <button
-                  className="rounded-md border border-amber-300/50 px-4 py-2 text-xs font-bold uppercase tracking-wider text-amber-200 transition hover:bg-amber-300/10"
+                  className={`${BUTTON_OUTLINE} !px-4 !py-2 font-display uppercase tracking-wider text-[#C8AA6E]`}
                   onClick={() => setEditingSettings(true)}
                   type="button"
                 >
@@ -718,7 +759,7 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
                 </button>
               ) : null}
               <Link
-                className="rounded-md border border-teal-400/60 px-4 py-2 text-xs font-bold uppercase tracking-wider text-teal-200 transition hover:bg-teal-400/10"
+                className={`${BUTTON_TEAL} !px-4 !py-2`}
                 href={`/series-planner?seriesId=${series.id}`}
               >
                 Continue to Series Planner →
@@ -736,10 +777,10 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
 
         {/* Series settings */}
         {loadingSeries ? (
-          <p className="rounded-xl border border-slate-800 bg-[#091629] p-6 text-sm text-slate-400">Loading series…</p>
+          <p className={`${PANEL} p-6 text-sm text-[#A09B8C]`}>Loading series…</p>
         ) : !series || editingSettings ? (
-          <section className="rounded-xl border border-amber-200/30 bg-[#091629] p-5 sm:p-6">
-            <h2 className="font-display text-sm font-bold uppercase tracking-[0.18em] text-amber-100">
+          <section className={`${PANEL} p-5 sm:p-6`}>
+            <h2 className={HEADING}>
               {series ? "Edit series settings" : "New series"}
             </h2>
             <div className="mt-4">
@@ -747,13 +788,13 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
                 initial={series}
                 key={series?.updated_at ?? "new"}
                 onCancel={series ? () => setEditingSettings(false) : undefined}
-                onSubmit={(values) => void handleSettingsSubmit(values)}
+                onSubmit={(values, gridTeams) => void handleSettingsSubmit(values, gridTeams)}
                 submitting={savingSettings}
               />
             </div>
             {!series ? (
               <form
-                className="mt-5 flex flex-wrap items-center gap-2 border-t border-slate-800 pt-4 text-xs text-slate-400"
+                className="mt-5 flex flex-wrap items-center gap-2 border-t border-[#785A28]/60 pt-4 text-xs text-[#A09B8C]"
                 onSubmit={(event) => {
                   event.preventDefault();
                   const id = Number(loadIdInput.trim());
@@ -763,14 +804,14 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
               >
                 <label htmlFor="load-series-id">Or open an existing series:</label>
                 <input
-                  className="w-28 rounded border border-slate-700 bg-[#050d19] px-2 py-1 text-white outline-none focus:border-amber-300"
+                  className={`${FIELD_SM} w-28 py-1.5`}
                   id="load-series-id"
                   inputMode="numeric"
                   onChange={(event) => setLoadIdInput(event.target.value)}
                   placeholder="Series ID"
                   value={loadIdInput}
                 />
-                <button className="rounded border border-slate-600 px-3 py-1 text-slate-200 hover:border-slate-400" type="submit">
+                <button className={BUTTON_OUTLINE} type="submit">
                   Open
                 </button>
               </form>
@@ -780,79 +821,19 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
 
         {series && !loadingSeries ? (
           <>
-            {/* Scenario tabs */}
-            <div className="mt-6 flex flex-wrap items-center gap-2">
-              <span className="mr-2 text-[10px] font-bold uppercase tracking-[0.3em] text-slate-400">Map scenarios</span>
-              {scenarios.map((scenario) => (
-                <button
-                  aria-pressed={scenario.id === activeId}
-                  className={`rounded-full border px-3 py-1 text-xs transition ${
-                    scenario.id === activeId
-                      ? "border-amber-300 bg-amber-300/15 text-amber-100"
-                      : "border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white"
-                  }`}
-                  key={scenario.id}
-                  onClick={() => handleSelectScenario(scenario)}
-                  type="button"
-                >
-                  {scenario.id === activeId ? workingName || scenario.name : scenario.name}
-                  {scenario.saved_at === null ? <span className="ml-1 text-slate-500">(unsaved)</span> : null}
-                </button>
-              ))}
-              <button
-                aria-pressed={comparing}
-                className={`ml-auto rounded-md border px-4 py-2 text-xs font-bold uppercase tracking-wider transition ${
-                  comparing ? "border-teal-300 bg-teal-400/15 text-teal-100" : "border-teal-400/60 text-teal-200 hover:bg-teal-400/10"
-                }`}
-                disabled={scenarios.length < 2}
-                onClick={() => setComparing((open) => !open)}
-                title={scenarios.length < 2 ? "Add a second scenario to compare" : "See two scenarios side by side"}
-                type="button"
-              >
-                Compare
-              </button>
-              <button
-                className="rounded-md bg-[#c9a961] px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#1a1405] transition hover:bg-[#d8bb78] disabled:cursor-wait disabled:opacity-60"
-                disabled={busy !== null}
-                onClick={() => void handleAddScenario()}
-                type="button"
-              >
-                {busy === "add" ? "Adding…" : "+ Add new scenario"}
-              </button>
-            </div>
+            <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+              <section className={`${PANEL} min-w-0 p-4`}>
+                <ScenarioHeader
+                  count={scenarios.length}
+                  disabled={!activeScenario || playing || busy !== null}
+                  gameType={workingGameType}
+                  name={workingName}
+                  onGameTypeChange={setWorkingGameType}
+                  onNameChange={setWorkingName}
+                  onOpenScenarios={() => setScenariosOpen(true)}
+                />
 
-            <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
-              {comparing ? (
-                <div className="min-w-0">
-                  <CompareView
-                    initialLeftId={activeId}
-                    layout={layout}
-                    onClose={() => setComparing(false)}
-                    scenarios={scenarios.filter((scenario) => scenario.saved_at !== null)}
-                    series={series}
-                  />
-                </div>
-              ) : (
-              <section className="min-w-0 rounded-xl border border-amber-200/30 bg-[#0a1528] p-4">
-                {activeScenario ? (
-                  <ScenarioHeader
-                    disabled={playing || busy !== null}
-                    gameType={workingGameType}
-                    name={workingName}
-                    onDelete={() => void handleDeleteScenario()}
-                    onDuplicate={() => void handleDuplicate()}
-                    onGameTypeChange={setWorkingGameType}
-                    onNameChange={setWorkingName}
-                  />
-                ) : (
-                  <p className="mb-3 text-xs text-slate-400">
-                    {scenarios.length
-                      ? "Select a scenario to edit it, or add a new one."
-                      : "Add a scenario to place champions, arrows, wards and drawings on the map."}
-                  </p>
-                )}
-
-                <div className="mx-auto max-w-[760px] rounded-md border border-slate-700/60 bg-[#050b16] p-2 [&:fullscreen]:flex [&:fullscreen]:items-center [&:fullscreen]:justify-center" ref={mapFrameRef}>
+                <div className="mx-auto max-w-[760px] rounded-sm border border-[#785A28]/60 bg-[#010A13] p-2 [&:fullscreen]:flex [&:fullscreen]:items-center [&:fullscreen]:justify-center" ref={mapFrameRef}>
                   <div className="w-full [:fullscreen_&]:max-w-[min(100vh,100vw)]">
                     <MapEditor
                       editable={activeScenario !== null && !stepPlaying}
@@ -906,13 +887,11 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
 
                   {overlay.on ? (
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
-                      <span className="text-slate-500">Opponent overlay</span>
+                      <span className="text-[#A09B8C]">Opponent overlay</span>
                       {(["team_a", "team_b"] as TeamId[]).map((team) => (
                         <button
                           aria-pressed={overlay.team === team}
-                          className={`rounded-full border px-3 py-1 font-semibold ${
-                            overlay.team === team ? "border-amber-300 bg-amber-300/15" : "border-slate-700 hover:border-slate-500"
-                          }`}
+                          className={chip(overlay.team === team)}
                           key={team}
                           onClick={() => void loadOverlay(team)}
                           type="button"
@@ -920,7 +899,7 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
                           <span className={colorsFor(team).text}>{teamName(series, team)}</span>
                         </button>
                       ))}
-                      <span className="text-slate-500">
+                      <span className="text-[#A09B8C]">
                         {overlay.loading
                           ? "Loading…"
                           : "Latest lineup from match data: most played champions, gold difference at 15, first blood and kill participation."}
@@ -930,10 +909,10 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
 
                   {draftOptions.length && !editingLocked && (tool.kind === "place-champion" || selectedElement?.kind === "champion") ? (
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
-                      <span className="text-slate-500">Champions from the Series Planner</span>
+                      <span className="text-[#A09B8C]">Champions from the Series Planner</span>
                       <select
                         aria-label="Planner game"
-                        className="rounded-md border border-slate-700 bg-[#050d19] px-2 py-1 text-[11px] text-slate-100"
+                        className={FIELD_SM}
                         onChange={(event) => setDraftGameKey(event.target.value)}
                         value={draftGameKey || draftOptions[draftOptions.length - 1].key}
                       >
@@ -944,7 +923,7 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
                         ))}
                       </select>
                       <button
-                        className="rounded border border-teal-400/50 px-2 py-1 text-teal-200 hover:bg-teal-400/10"
+                        className={BUTTON_OUTLINE}
                         onClick={handleFillFromDraft}
                         type="button"
                       >
@@ -954,7 +933,7 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
                   ) : null}
 
                   {selectedElement ? (
-                    <div className="mt-2 flex flex-wrap items-center gap-3 rounded-md border border-slate-700/70 bg-[#071122] px-3 py-2 text-[11px]">
+                    <div className={`${INSET} mt-2 flex flex-wrap items-center gap-3 px-3 py-2 text-[11px]`}>
                       <span className={colorsFor(selectedElement.team).text}>
                         Selected:{" "}
                         {selectedElement.kind === "champion"
@@ -970,9 +949,9 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
                       {selectedElement.kind === "champion" ? (
                         <ChampionField
                           disabled={editingLocked}
-                          // Remount when the champion changes elsewhere (planner draft, undo).
-                          key={`${selectedElement.id}-${selectedElement.champion ?? ""}`}
+                          key={selectedElement.id}
                           onChange={(champion) => handleElementsChange(setChampion(mapElements, selectedElement.id, champion))}
+                          title={`${selectedElement.team ? teamName(series, selectedElement.team) : ""} ${ROLE_SHORT[selectedElement.role ?? "mid"]} champion`.trim()}
                           value={selectedElement.champion ?? null}
                         />
                       ) : null}
@@ -980,7 +959,7 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
                         <input
                           aria-label="Note text"
                           autoFocus
-                          className="min-w-0 flex-1 rounded border border-slate-600 bg-[#050d19] px-2 py-1 text-[11px] text-white outline-none focus:border-amber-300"
+                          className={`${FIELD_SM} min-w-0 flex-1`}
                           disabled={editingLocked}
                           maxLength={NOTE_PIN_MAX_LENGTH}
                           onBlur={(event) => {
@@ -993,7 +972,7 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
                       ) : null}
                       {selectedElement.kind === "champion" && selectedElement.path.length ? (
                         <button
-                          className="text-amber-200 hover:underline disabled:opacity-40"
+                          className="text-[#C8AA6E] hover:underline disabled:opacity-40"
                           disabled={editingLocked}
                           onClick={() => handleElementsChange(clearPath(mapElements, selectedElement.id))}
                           type="button"
@@ -1035,7 +1014,7 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
                     />
                   ) : null}
                   {stepPlaying ? (
-                    <p className="mt-1 text-[11px] text-teal-200" role="status">
+                    <p className="mt-1 text-[11px] text-[#0AC8B9]" role="status">
                       Showing {playedStep ? `${formatClock(playedStep.time)} ${playedStep.label}` : "the base plan"}…
                     </p>
                   ) : null}
@@ -1043,7 +1022,7 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
                   {activeScenario ? (
                     <div className="mt-3 flex flex-wrap items-center gap-3">
                       <button
-                        className="min-w-44 rounded-md bg-[#c9a961] px-6 py-3 font-display text-sm font-bold uppercase tracking-wider text-[#1a1405] transition hover:bg-[#d8bb78] disabled:cursor-not-allowed disabled:opacity-50"
+                        className={`${BUTTON_GOLD} min-w-44 !py-3 text-sm`}
                         disabled={playing || busy !== null || !dirty || stepPlaying}
                         onClick={() => void handleSave()}
                         type="button"
@@ -1051,7 +1030,7 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
                         {busy === "save" ? "Saving…" : dirty ? "Save scenario" : "Saved"}
                       </button>
                       <button
-                        className="min-w-44 rounded-md bg-teal-400 px-6 py-3 font-display text-sm font-bold uppercase tracking-wider text-[#04202a] transition hover:bg-teal-300 disabled:cursor-not-allowed disabled:opacity-50"
+                        className={`${BUTTON_TEAL} min-w-44 !py-3 text-sm`}
                         disabled={playing || busy !== null || stepPlaying}
                         onClick={() => void handleRun()}
                         title={activeStep ? "Runs this timeline step as a preview" : dirty ? "Runs your unsaved changes as a preview" : "Runs the saved plan"}
@@ -1066,18 +1045,18 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
                   <StrategyPanel
                     disabled={editingLocked}
                     gameType={workingGameType}
+                    layout={layout}
                     onApply={handleApplyStrategy}
                     series={series}
                   />
 
-                  <p className="mt-3 text-[10px] leading-4 text-slate-500">
+                  <p className="mt-3 text-[10px] leading-4 text-[#A09B8C]/80">
                     Summoner&apos;s Rift minimap from Riot Games Data Dragon. MacroMind isn&apos;t endorsed by Riot Games and doesn&apos;t
                     reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games
                     properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
                   </p>
                 </div>
               </section>
-              )}
 
               <ResultsPanel
                 caption={activeScenario ? runCaption : null}
@@ -1088,6 +1067,21 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
                 <NotesPanel activeTab={notesTab} doc={notesDoc} onTabChange={openNotesTab} sources={notesSources} tabs={notesTabs} />
               </ResultsPanel>
             </div>
+
+            <ScenariosModal
+              activeDirty={dirty || notesDirty}
+              activeId={activeId}
+              busy={busy !== null}
+              layout={layout}
+              onClose={() => setScenariosOpen(false)}
+              onCreate={() => void handleAddScenario()}
+              onDelete={(scenario) => void handleDeleteScenario(scenario)}
+              onDuplicate={(scenario) => void handleDuplicate(scenario)}
+              onOpen={handleSelectScenario}
+              open={scenariosOpen}
+              scenarios={scenarios}
+              series={series}
+            />
           </>
         ) : null}
       </div>
@@ -1098,27 +1092,38 @@ export default function SeriesSetupBoard({ initialSeriesId }: SeriesSetupBoardPr
 // --- scenario header ------------------------------------------------------------
 
 function ScenarioHeader({
+  count,
   name,
   gameType,
   disabled,
   onNameChange,
   onGameTypeChange,
-  onDelete,
-  onDuplicate,
+  onOpenScenarios,
 }: {
+  count: number;
   name: string;
   gameType: GameType;
   disabled: boolean;
   onNameChange: (name: string) => void;
   onGameTypeChange: (gameType: GameType) => void;
-  onDelete: () => void;
-  onDuplicate: () => void;
+  onOpenScenarios: () => void;
 }) {
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2">
+      <button
+        aria-haspopup="dialog"
+        className="flex items-center gap-2 rounded-sm border border-[#C8AA6E] bg-[#785A28]/30 px-3 py-2 font-display text-[11px] font-bold uppercase tracking-[1.6px] text-[#F0E6D2] transition hover:bg-[#785A28]/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8AA6E]"
+        onClick={onOpenScenarios}
+        type="button"
+      >
+        <svg aria-hidden="true" fill="none" height="14" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24" width="14">
+          <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />
+        </svg>
+        Scenarios ({count})
+      </button>
       <label className="sr-only" htmlFor="scenario-name">Scenario name</label>
       <input
-        className="min-w-0 flex-1 rounded-md border border-slate-700 bg-[#050d19] px-3 py-1.5 text-sm text-white outline-none focus:border-amber-300"
+        className={`${FIELD} min-w-0 flex-1 !w-auto`}
         disabled={disabled}
         id="scenario-name"
         maxLength={60}
@@ -1127,7 +1132,7 @@ function ScenarioHeader({
       />
       <label className="sr-only" htmlFor="scenario-game-type">Game phase</label>
       <select
-        className="rounded-md border border-slate-700 bg-[#050d19] px-3 py-1.5 text-xs text-slate-100 focus:border-amber-300 focus:outline-none"
+        className={`${FIELD} !w-auto`}
         disabled={disabled}
         id="scenario-game-type"
         onChange={(event) => onGameTypeChange(event.target.value as GameType)}
@@ -1139,23 +1144,6 @@ function ScenarioHeader({
           </option>
         ))}
       </select>
-      <button
-        className="rounded-md border border-slate-600 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-400 disabled:opacity-50"
-        disabled={disabled}
-        onClick={onDuplicate}
-        title="Make a copy of this scenario, notes and timeline included"
-        type="button"
-      >
-        Duplicate
-      </button>
-      <button
-        className="rounded-md border border-rose-400/50 px-3 py-1.5 text-xs text-rose-200 transition hover:bg-rose-400/10 disabled:opacity-50"
-        disabled={disabled}
-        onClick={onDelete}
-        type="button"
-      >
-        Delete
-      </button>
     </div>
   );
 }
@@ -1164,55 +1152,54 @@ function ScenarioHeader({
 
 function ChampionField({
   value,
+  title,
   disabled,
   onChange,
 }: {
   value: string | null;
+  title: string;
   disabled: boolean;
   onChange: (champion: string | null) => void;
 }) {
-  const [text, setText] = useState(value ? (getChampionArt(value)?.displayName ?? value) : "");
-  const art = getChampionArt(text);
+  const [open, setOpen] = useState(false);
+  const name = value ? (getChampionArt(value)?.displayName ?? value) : null;
   return (
-    <form
-      className="flex items-center gap-1"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (art) onChange(art.ddragonId);
-      }}
-    >
-      <label className="sr-only" htmlFor="icon-champion">Champion</label>
-      <input
-        className="w-32 rounded border border-slate-600 bg-[#050d19] px-2 py-1 text-[11px] text-white outline-none focus:border-amber-300"
+    <span className="flex items-center gap-2">
+      <button
+        aria-haspopup="dialog"
+        className="flex items-center gap-2 rounded-sm border border-[#785A28] bg-[#010A13] py-0.5 pl-0.5 pr-2.5 text-[11px] font-semibold text-[#F0E6D2] transition hover:border-[#C8AA6E] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#C8AA6E]"
         disabled={disabled}
-        id="icon-champion"
-        list="champion-names"
-        onChange={(event) => {
-          setText(event.target.value);
-          const match = getChampionArt(event.target.value);
-          if (match && match.ddragonId !== value) onChange(match.ddragonId);
-        }}
-        placeholder="Champion…"
-        value={text}
-      />
-      <datalist id="champion-names">
-        {CHAMPION_NAMES.map((name) => (
-          <option key={name} value={name} />
-        ))}
-      </datalist>
+        onClick={() => setOpen(true)}
+        type="button"
+      >
+        {name ? (
+          <ChampionSquare name={name} size={24} />
+        ) : (
+          <span aria-hidden="true" className="flex h-6 w-6 items-center justify-center rounded-[3px] border border-dashed border-[#785A28] text-[#A09B8C]">+</span>
+        )}
+        {name ?? "Choose champion"}
+      </button>
       {value ? (
         <button
-          className="text-slate-400 hover:text-white hover:underline"
+          className="text-[#A09B8C] hover:text-[#F0E6D2] hover:underline"
           disabled={disabled}
-          onClick={() => {
-            setText("");
-            onChange(null);
-          }}
+          onClick={() => onChange(null)}
           type="button"
         >
           Clear
         </button>
       ) : null}
-    </form>
+      <ChampionPicker
+        champions={ALL_CHAMPIONS}
+        onClose={() => setOpen(false)}
+        onSelect={(champion) => {
+          onChange(champion.id);
+          setOpen(false);
+        }}
+        open={open}
+        selectedId={value}
+        title={title}
+      />
+    </span>
   );
 }

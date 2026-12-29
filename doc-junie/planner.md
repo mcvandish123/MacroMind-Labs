@@ -202,3 +202,12 @@
 - **Limitations:** The data has no real player names, portraits or win probability, so the profile uses the existing test portrait and Live Insights says the outcome estimate is unavailable. Overall win rate is worked out from the player's observed GRID games. Visual sign-off against the Figma frames is still needed.
 - **Time saved:** Not measured
 - **PR:** Pending (feat/series-planner-figma-redesign)
+
+### 2026-12-29 · Benjamin Asjali · Series Planner Pick modal restyle (issue pending)
+- **Tool:** Claude Code (Claude Opus 5.5) in PyCharm, using headless Chrome to check the page
+- **Asked:** Give the Pick modal the same design as the "+N more" champion modal, and reuse it for choosing champions in Series Setup.
+- **Produced:** `apps/web/src/app/series-planner/components/ChampionPicker.tsx` now uses `PlannerDialog`. It shows a search box and a grid of 80px champion portraits with gold names, like `ChampionGridDialog`.
+- **Changed:** Its props didn't change, so `PlannerBoard.tsx` was not touched. Two optional props were added for Series Setup: `selectedId` highlights the current champion, and `emptyMessage` replaces the empty-catalog text. The "Verified GRID catalog" label and the "ID …" line under each name were removed to match the "+N more" modal. The original component is Lucas Brandon Santos's (#7).
+- **Result:** ESLint and the TypeScript check passed. In the browser, against an in-memory API with a made-up champion list, Pick opened the new modal, search worked, and choosing a champion filled the slot and closed it, with no console errors. Picks with real GRID catalog data were not checked.
+- **Time saved:** Not measured
+- **PR:** Not opened yet (feat/series-setup)

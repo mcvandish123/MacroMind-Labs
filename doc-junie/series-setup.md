@@ -80,3 +80,25 @@
 - **Result:** `npm run lint` and `git diff --check` passed. The build compiled, then failed type checking only in the existing empty `planner`, `series/new` and `stage` routes.
 - **Time saved:** Not measured
 - **PR:** Pending (feat/series-planner-figma-redesign)
+
+### 2026-12-29 · Benjamin Asjali · Series Setup redesign (issue pending)
+- **Tool:** Claude Code (Claude Opus 5.5) in PyCharm, using headless Chrome to check the page
+- **Asked:** Redesign Series Setup to match the other Prep Day pages: team dropdowns like Scout Report's settings, no Compare, cleaner execution strats, map tools usable as soon as the settings are saved, a coach-notes dropdown instead of the checklist view, and a modal listing every scenario with a map preview. Then make notes history and champion choice modals too.
+- **Produced:**
+  - `apps/web/src/app/series-setup/theme.ts`: shared Scout Report / Planner colours and styles for the page.
+  - `components/ScenariosModal.tsx`: one card per scenario with a read-only map of its last save, phase, last edit, last run, and Open / Duplicate / Delete, plus a "+ New scenario" card.
+  - Rewrites of `components/SeriesSettingsForm.tsx` (team dropdowns from `getScoutingTeams()`), `components/StrategyPanel.tsx` (strat list by phase with a detail panel and map preview) and the notes controls in `components/NotesPanel.tsx`.
+- **Changed:**
+  - Picking a team also saves its GRID team id through `setSeriesGridTeams`. Cloud9 is preselected for Team A on a new series, and the same team can't be picked for both sides. A saved name that isn't in the list shows as "Name (current name)". If the list can't load, the field falls back to a text box.
+  - A series always has a scenario open. Creating a series opens "Scenario 1", opening a series opens its most recently edited scenario, and deleting the last one starts a blank one. The header is now `[Scenarios (n)] [name] [phase]`.
+  - `CompareView.tsx` was deleted.
+  - Coach notes:
+    - A "Notes for" dropdown replaces the tabs, with • marking unsaved notes.
+    - An Insert menu (Sections, Checklist, Player tags) replaces the chip rows.
+    - History opens in a modal; Restore closes it and puts the version in the editor.
+    - The checklist view and tag filter were removed, along with their helpers in `notes-utils.ts`. `- [ ]` lines stay as text with a done count.
+  - The champion on a map icon is chosen from a portrait grid modal. It reuses the Series Planner's `ChampionPicker`, which was restyled (see the Series Planner log). The list comes from the bundled Data Dragon champion list, so it works without GRID data.
+  - Body text uses Lato and headings use Cinzel. No backend or SQL change.
+- **Result:** ESLint and the TypeScript check passed. Every change was clicked through in the browser against an in-memory API with made-up data, with no console errors. The team list was faked in the page. Mobile widths and keyboard-only use of the Insert menu were not checked.
+- **Time saved:** Not measured
+- **PR:** Not opened yet (feat/series-setup)
