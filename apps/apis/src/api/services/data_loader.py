@@ -447,7 +447,6 @@ class GridDataLoader:
             action_id = source_action.get("id")
             sequence_number = source_action.get("sequenceNumber")
             team_id = drafter.get("id") if isinstance(drafter, dict) else None
-            champion_id = draftable.get("id") if isinstance(draftable, dict) else None
             if (
                 source_action.get("type") not in ("pick", "ban")
                 or not isinstance(action_id, str)
@@ -456,11 +455,24 @@ class GridDataLoader:
                 or isinstance(sequence_number, bool)
                 or not isinstance(team_id, str)
                 or team_id not in team_ids
-                or not isinstance(champion_id, str)
-                or not champion_id.strip()
                 or not isinstance(drafter, dict)
                 or drafter.get("type") != "team"
-                or not isinstance(draftable, dict)
+            ):
+                warnings.append("a draft action has unsupported or missing fields")
+                continue
+
+            if source_action["type"] == "ban" and (
+                draftable is None
+                or isinstance(draftable, dict)
+                and draftable.get("type") == "character"
+                and not draftable.get("id")
+            ):
+                continue
+
+            champion_id = draftable.get("id") if isinstance(draftable, dict) else None
+            if (
+                not isinstance(champion_id, str)
+                or not champion_id.strip()
                 or draftable.get("type") != "character"
             ):
                 warnings.append("a draft action has unsupported or missing fields")
@@ -495,9 +507,9 @@ class GridDataLoader:
             for team_id in team_ids
             for kind in ("pick", "ban")
         }
-        is_complete = len(actions) == 20 and all(
+        is_complete = all(
             counts[(team_id, "pick")] == PICKS_PER_TEAM
-            and counts[(team_id, "ban")] == BANS_PER_TEAM
+            and counts[(team_id, "ban")] <= BANS_PER_TEAM
             for team_id in team_ids
         )
         if not is_complete and not warnings:

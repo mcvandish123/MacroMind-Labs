@@ -2,6 +2,7 @@ from typing import Literal
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from api.main import app
 from api.schemas.planner import (
@@ -167,6 +168,33 @@ def test_game_completion_updates_score_locks_and_next_game() -> None:
     )
     assert result.next_game_number == 2
     assert result.series_finished is False
+
+
+def test_game_completion_accepts_one_skipped_ban() -> None:
+    actions = make_actions(1)
+    skipped_ban = next(index for index, action in enumerate(actions) if action.kind == "ban")
+    actions[skipped_ban] = DraftAction(kind="ban", team_id=actions[skipped_ban].team_id)
+
+    result = complete_game(
+        GameCompletionRequest(
+            series=make_series(),
+            draft=DraftState(game_number=1, actions=actions),
+            winner="team_a",
+        )
+    )
+
+    assert isinstance(result, GameCompletionAccepted)
+    assert result.completed_game.actions[skipped_ban].champion_id is None
+
+
+def test_pick_without_champion_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        DraftAction(kind="pick", team_id="team_a")
+
+
+def test_blank_champion_id_is_rejected_even_for_a_ban() -> None:
+    with pytest.raises(ValidationError):
+        DraftAction(kind="ban", team_id="team_a", champion_id=" ")
 
 
 def test_duplicate_completion_is_rejected_by_game_number() -> None:

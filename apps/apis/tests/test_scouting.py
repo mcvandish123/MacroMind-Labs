@@ -190,6 +190,34 @@ def test_repeated_draft_action_ids_are_deduplicated_and_marked_partial(data_dir:
     assert any("repeated draft action was ignored" in warning for warning in result.warnings)
 
 
+def test_draft_with_one_skipped_ban_is_complete(data_dir: Path) -> None:
+    state = make_state()
+    actions = state["games"][0]["draftActions"]
+    actions[:] = [
+        action
+        for action in actions
+        if not (action["type"] == "ban" and action["drafter"]["id"] == "grid-team-a")
+        or action["sequenceNumber"] != 1
+    ]
+    write_feed(data_dir, valid_session_envelopes(state=state))
+
+    game = GridDataLoader(data_dir).load_series("grid-series-1").games[0]
+
+    assert len(game.draft_actions) == 19
+    assert game.draft_coverage == "complete"
+
+
+def test_draft_with_a_ban_without_a_champion_id_is_complete(data_dir: Path) -> None:
+    state = make_state()
+    state["games"][0]["draftActions"][0]["draftable"] = {"id": "", "type": "character"}
+    write_feed(data_dir, valid_session_envelopes(state=state))
+
+    game = GridDataLoader(data_dir).load_series("grid-series-1").games[0]
+
+    assert len(game.draft_actions) == 19
+    assert game.draft_coverage == "complete"
+
+
 def test_invalid_session_is_not_used(data_dir: Path) -> None:
     write_feed(data_dir, valid_session_envelopes(state=make_state(valid=False)))
 

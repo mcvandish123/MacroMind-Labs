@@ -118,7 +118,7 @@ export type TeamFirstPicks = GridTeam & {
 export type DraftAction = {
   kind: DraftActionKind;
   team_id: TeamId;
-  champion_id: string;
+  champion_id: string | null;
   role?: string | null;
   player_id?: string | null;
 };

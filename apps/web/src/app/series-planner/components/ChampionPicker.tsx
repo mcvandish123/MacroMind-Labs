@@ -13,6 +13,7 @@ type ChampionPickerProps = {
   champions: ChampionCatalogItem[];
   onClose: () => void;
   onSelect: (champion: ChampionCatalogItem) => void;
+  onSkip?: () => void;
   /** Highlights the champion already chosen, if any. */
   selectedId?: string | null;
   /** Shown when there are no champions at all. */
@@ -25,6 +26,7 @@ export default function ChampionPicker({
   champions,
   onClose,
   onSelect,
+  onSkip,
   selectedId = null,
   emptyMessage = "No verified champion identities are currently available from GRID. This does not mean the playable pool is empty.",
 }: ChampionPickerProps) {
@@ -96,6 +98,17 @@ export default function ChampionPicker({
           </ul>
         )}
       </div>
+      {onSkip ? (
+        <div className="border-t border-[#785A28] px-5 py-4 sm:px-8">
+          <button
+            className="rounded border border-rose-400/50 px-3 py-2 text-xs font-semibold text-rose-200 transition hover:border-rose-300 hover:bg-rose-950/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-300"
+            onClick={onSkip}
+            type="button"
+          >
+            Skip ban
+          </button>
+        </div>
+      ) : null}
     </PlannerDialog>
   );
 }

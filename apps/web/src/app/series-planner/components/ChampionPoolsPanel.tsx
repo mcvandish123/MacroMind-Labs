@@ -159,7 +159,9 @@ function TeamRolePool({
       <ul className="mt-2 space-y-1.5">
         {DRAFT_ROLES.map((role) => {
           const pick = getRolePick(draft, teamId, role);
-          const championName = pick ? championNames.get(pick.champion_id) ?? `ID ${pick.champion_id}` : null;
+          const championName = pick?.champion_id
+            ? championNames.get(pick.champion_id) ?? `ID ${pick.champion_id}`
+            : null;
           const player = pools?.players.find((candidate) => candidate.role === role);
           const remaining = player?.champions.filter(
             ({ champion_id }) => getChampionAvailability(champion_id, draft, completedGames, fearless) === "available",

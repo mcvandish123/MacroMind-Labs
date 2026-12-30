@@ -120,6 +120,35 @@ def test_counts_rates_and_denominators_exclude_incomplete_drafts() -> None:
     assert report.status == "partial"
 
 
+def test_partial_data_for_unrelated_teams_does_not_warn_on_team_reports() -> None:
+    unrelated_game = make_game(1, series_id="unrelated-series", coverage="partial")
+    team_ids = {TEAM_ID: "other-team-a", OPPONENT_ID: "other-team-b"}
+    unrelated_game = unrelated_game.model_copy(
+        update={
+            "teams": [
+                team.model_copy(update={"team_id": team_ids[team.team_id]})
+                for team in unrelated_game.teams
+            ],
+            "winner_team_id": team_ids.get(unrelated_game.winner_team_id),
+            "draft_actions": [
+                action.model_copy(update={"team_id": team_ids[action.team_id]})
+                for action in unrelated_game.draft_actions
+            ],
+        }
+    )
+    provider = FakeProvider(
+        [
+            make_series([make_game(1)]),
+            make_series([unrelated_game], series_id="unrelated-series", status="partial"),
+        ]
+    )
+    service = ScoutingStatsService(provider)
+
+    assert service.get_report(TEAM_ID).status == "available"
+    assert service.get_situations(TEAM_ID).status == "available"
+    assert service.get_matchup(TEAM_ID, OPPONENT_ID).status == "available"
+
+
 def test_side_game_number_and_pre_game_score_filters_use_team_viewpoint() -> None:
     games = [
         make_game(1, team_side="blue", winner=TEAM_ID, pick="first-game"),

@@ -123,3 +123,40 @@
 - **Limitations:** The cache is still in memory, so each backend restart (including `fastapi dev` reloads) runs the warm-up again. The warm-up now starts at startup instead of when the first user opens the page.
 - **Time saved:** Not measured.
 - **PR:** Pending (feat/series-planner-figma-redesign).
+
+### 2026-12-30 · Lucas Brandon Santos · Skipped bans in the Scout Report and Series Planner
+
+- **Tool:** Junie in PyCharm; PowerShell.
+- **Asked:** Find out what "banned champions don't work in the scout report" means, then fix what was found.
+- **How Junie was used:**
+  - Ran the backend's own loader and report code, read-only, on all 745 local GRID series. Every one of the 16,782 bans was read with a champion name, and every team's report returned a "Most banned" list (for example Cloud9 Kia: Varus 34, Pantheon 28, Lucian 24 in 137 games). So ban stats worked in general.
+  - Found the real problem: games where a team skipped a ban. 13 of 1,680 games have one (8 games with 9 bans, 5 with 8).
+    - The loader only counted a draft as complete with exactly 20 actions, so these games were left out of the pick and ban stats.
+    - The report status checked every series in the dataset, so these 13 games put the "Partial GRID coverage" warning on every team's report.
+    - The Planner could not record a ban without a champion, so a game with a skipped ban could not be completed and never reached Game Summaries.
+  - Proposed the fix, then implemented it once Lucas approved.
+  - Helped get the app running for testing. `uv run fastapi dev` failed with "uv trampoline failed to canonicalize script path" because of broken launchers in `apps/apis/.venv` (uv issue #17341). `uv sync --reinstall` fixed it, with no change to package versions or code. A "Saved series could not be reached" 503 was traced to `_connect` in `apps/apis/src/api/services/supabase_series_store.py`. A test connection to the Supabase pooler worked, so the 503 was most likely a temporary connection problem.
+- **Changed:**
+  - Backend:
+    - `apps/apis/src/api/services/data_loader.py`: a draft is complete when each team has 5 picks and at most 5 bans. A ban with no champion is left out quietly instead of being reported as a bad action.
+    - `apps/apis/src/api/services/scouting_database.py`: the same rule for the Supabase path used by the AI Coach. A missed-ban row still uses a ban slot. Any other dropped row still makes the draft partial.
+    - `apps/apis/src/api/services/scouting_stats.py`: a new `_has_partial_team_data` helper, so `get_report`, `get_situations` and `get_matchup` only check the selected team's (or teams') own series and games.
+    - `apps/apis/src/api/schemas/planner.py` and `apps/apis/src/api/services/draft_rules.py`: a ban's `champion_id` can be `null`. A pick still needs one, and a blank string is still rejected. A skipped ban still uses one of the team's 5 ban slots.
+    - Tests added to `test_scouting.py`, `test_scouting_database.py`, `test_scouting_stats.py`, `test_draft_rules.py` and `test_scouting_summaries.py`.
+  - Frontend:
+    - `apps/web/src/app/series-planner/components/ChampionPicker.tsx`: an optional "Skip ban" button, shown only when choosing a ban.
+    - `apps/web/src/app/series-planner/PlannerBoard.tsx`: records a skipped ban, shows it as a dashed "None" slot, and confirms with "No ban recorded for <team>".
+    - `apps/web/src/features/scouting/GameSummaryPanel.tsx`: shows a skipped ban as "No ban".
+    - `apps/web/src/services/api.ts`, `planner-state.ts`, `ChampionPoolsPanel.tsx` and `apps/web/src/app/series-setup/series-links.ts`: handle a missing champion. Skipped bans never add Fearless locks.
+- **Decisions:**
+  - In the Planner, a skipped ban is saved as a ban with no champion, not left out, so a finished game still has 20 actions and the game summary check in `schemas/scouting.py` didn't need to change.
+  - Only a ban with no champion is accepted. Any other bad draft data still marks the game partial.
+  - Older saved drafts always have a champion, so they are not affected.
+- **Result:**
+  - Backend: pytest passed (559 tests) and Ruff passed on every changed file. A full `ruff check .` still reports 3 existing errors in AI Coach files (`ai_coach_critique.py` and `test_ai_coach_critique.py`) that this work didn't touch.
+  - Frontend: `npm run lint` passed and the Node tests passed (62 tests). `tsc --noEmit` is still blocked only by generated `.next` validator errors for the existing empty `planner`, `series/new` and `stage` routes.
+  - Lucas ran the app locally and approved the changes. Junie did not do its own browser check.
+- **Limitations:** The team list message on the Scout Report (`get_teams`) still counts partial series across the whole dataset. The Supabase scouting path was checked with tests only, not against live data. No draft with a skipped ban was saved to live Supabase.
+- **Human review needed:** Confirm with whoever reported the issue that skipped bans were what they meant. Check that the "Skip ban" button and the "None" slot fit the Planner design.
+- **Time saved:** Not measured.
+- **PR:** Pending (fix/scouting-skipped-bans).

@@ -158,8 +158,16 @@ function TeamDraftPanel({
               const ban = bans[index];
               return (
                 <li key={ban?.champion_id ?? `empty-${index}`}>
-                  {ban ? (
+                  {ban?.champion_id ? (
                     <ChampionSquare fallbackUrl={null} name={nameOf(ban.champion_id)} size={40} state="banned" />
+                  ) : ban ? (
+                    <span
+                      aria-label={`${teamName} skipped this ban`}
+                      className="flex h-[35px] w-10 items-center justify-center rounded-[3px] border border-dashed border-rose-400/40 text-[8px] uppercase tracking-wide text-rose-200/70"
+                      title="No ban"
+                    >
+                      None
+                    </span>
                   ) : (
                     <button
                       aria-label={`Add a ban for ${teamName}`}
@@ -186,7 +194,7 @@ function TeamDraftPanel({
           return (
             <PlayerCard
               canPick={canChooseChampions && !actionPending}
-              championName={pick ? nameOf(pick.champion_id) : null}
+              championName={pick?.champion_id ? nameOf(pick.champion_id) : null}
               igl={iglRole === role}
               key={role}
               onPick={() => onPick(teamId, role)}
@@ -620,8 +628,8 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
     setSelectionTarget({ kind: "ban", teamId });
   }
 
-  async function validateAndApply(champion: ChampionCatalogItem) {
-    if (!series || !selectionTarget) return;
+  async function validateAndApply(champion: ChampionCatalogItem | null) {
+    if (!series || !selectionTarget || (champion === null && selectionTarget.kind !== "ban")) return;
     const baseDraft = draftRef.current;
     const validationHistory =
       activeBranch === "main" ? completedGames : scenarioSnapshots[activeBranch]?.completedGames ?? [];
@@ -631,7 +639,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
     const action: DraftAction = {
       kind: target.kind,
       team_id: target.teamId,
-      champion_id: champion.id,
+      champion_id: champion?.id ?? null,
       ...(target.kind === "pick" ? { role: target.role } : {}),
     };
 
@@ -655,7 +663,9 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
       setSelectionTarget(null);
       setFeedback({
         kind: "success",
-        message: `${champion.name} ${target.kind === "pick" ? "picked" : "banned"} for ${getTeamName(series, target.teamId)}.`,
+        message: champion
+          ? `${champion.name} ${target.kind === "pick" ? "picked" : "banned"} for ${getTeamName(series, target.teamId)}.`
+          : `No ban recorded for ${getTeamName(series, target.teamId)}.`,
       });
     } catch (error) {
       if (requestId === actionRequestId.current) {
@@ -1042,7 +1052,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                         {Array.from({ length: mainDraft.actions.length + 1 }, (_, boundary) => {
                           const action = mainDraft.actions[boundary - 1];
                           const label = action
-                            ? `After ${boundary}: ${action.kind} ${championNames.get(action.champion_id) ?? action.champion_id} (${action.team_id === "team_a" ? teamAName : teamBName})`
+                            ? `After ${boundary}: ${action.kind} ${action.champion_id ? championNames.get(action.champion_id) ?? action.champion_id : "No ban"} (${action.team_id === "team_a" ? teamAName : teamBName})`
                             : "Before any actions";
                           return <option key={boundary} value={boundary}>{label}</option>;
                         })}
@@ -1182,6 +1192,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
           if (!actionPending) setSelectionTarget(null);
         }}
         onSelect={(champion) => void validateAndApply(champion)}
+        onSkip={selectionTarget?.kind === "ban" ? () => void validateAndApply(null) : undefined}
         open={selectionTarget !== null}
         title={pickerTitle}
       />
@@ -1198,7 +1209,9 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
       ) : null}
       {profileModal && profilePlayer ? (
         <PlayerProfileDialog
-          championName={profileChampion ? championNames.get(profileChampion.champion_id) ?? profileChampion.champion_id : null}
+          championName={profileChampion?.champion_id
+            ? championNames.get(profileChampion.champion_id) ?? profileChampion.champion_id
+            : null}
           igl={iglRoles[profileModal.teamId] === profileModal.role}
           onClose={() => setActiveModal(null)}
           open

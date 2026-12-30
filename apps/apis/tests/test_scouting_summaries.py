@@ -44,6 +44,24 @@ def test_normalize_official_main_branch_summary() -> None:
     assert response.json()["score"] == {"team_a": 1, "team_b": 0}
 
 
+def test_summary_normalizer_accepts_a_skipped_ban_slot() -> None:
+    payload = make_summary_payload()
+    skipped_ban = next(
+        action
+        for action in payload["completed_game"]["actions"]
+        if action["kind"] == "ban" and action["team_id"] == "team_a"
+    )
+    skipped_ban["champion_id"] = None
+
+    response = client.post("/scouting/summaries/normalize", json=payload)
+
+    assert response.status_code == 200
+    assert any(
+        action["kind"] == "ban" and action["champion_id"] is None
+        for action in response.json()["completed_game"]["actions"]
+    )
+
+
 def test_summary_normalizer_rejects_non_main_branch() -> None:
     payload = make_summary_payload()
     payload["branch"] = "scenario_a"
