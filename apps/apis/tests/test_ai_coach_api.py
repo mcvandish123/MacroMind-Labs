@@ -14,6 +14,9 @@ from api.routers.ai_coach import get_matches_provider
 from api.routers.scouting import get_scouting_stats_service
 from api.routers.teams import get_player_pools_provider
 from api.schemas.ai_coach import (
+    ChatEvidence,
+    ChatRequest,
+    ChatResponse,
     CritiqueItem,
     CritiqueRequest,
     CritiqueResult,
@@ -33,6 +36,7 @@ from api.schemas.scouting import (
     ScoutingReportFilters,
     ScoutingSampleCounts,
 )
+from api.services import ai_coach_chat as ai_coach_chat_service
 from api.services import ai_coach_critique as ai_coach_critique_service
 from api.services import llm as llm_service
 from api.services.grid_database import GridDatabaseError
@@ -202,6 +206,21 @@ def _override_matches_provider(provider):
 def _override_critique_dependencies(scouting, pools):
     app.dependency_overrides[get_scouting_stats_service] = lambda: scouting
     app.dependency_overrides[get_player_pools_provider] = lambda: pools
+
+
+def _chat_body():
+    return {
+        "question": "What do they favor?",
+        "opponent_team_id": "opponent",
+        "current_draft": [
+            {
+                "kind": "pick",
+                "team_id": "team_a",
+                "champion_id": "draft-pick",
+                "role": "Mid",
+            }
+        ],
+    }
 
 
 @pytest.fixture
@@ -440,6 +459,130 @@ def test_critique_is_documented_in_openapi(client):
     _override_critique_dependencies(scouting, pools)
 
     operation = app.openapi()["paths"]["/ai-coach/critique"]["post"]
+
+    assert "ai-coach" in operation["tags"]
+    assert operation["requestBody"]["required"] is True
+    assert "application/json" in operation["requestBody"]["content"]
+
+
+def test_chat_passes_parsed_request_and_scouting_dependency(client, monkeypatch):
+    scouting = _StubScouting(_report())
+    app.dependency_overrides[get_scouting_stats_service] = lambda: scouting
+    result = ChatResponse(
+        status="ok",
+        answer="They often pick Champion comfort.",
+        evidence=[
+            ChatEvidence(
+                id="F1",
+                statement="The opponent picked Champion comfort in 6 of 8 eligible games.",
+                sample_size=8,
+                confidence="low",
+            )
+        ],
+    )
+    calls = []
+
+    def fake_chat_with_opponent(request, scouting_service):
+        calls.append((request, scouting_service))
+        return result
+
+    monkeypatch.setattr(ai_coach_router, "chat_with_opponent", fake_chat_with_opponent)
+    body = _chat_body()
+
+    response = client.post("/ai-coach/chat", json=body)
+
+    assert response.status_code == 200
+    assert response.json() == result.model_dump(mode="json")
+    assert calls == [(ChatRequest.model_validate(body), scouting)]
+
+
+def test_chat_real_service_uses_scouting_and_fake_llm(client, monkeypatch):
+    report = _report(
+        tier="low",
+        picks=[
+            ChampionObservation(
+                champion_id="comfort",
+                champion_name="Champion comfort",
+                count=6,
+                denominator=8,
+                rate=0.75,
+                sample_size=8,
+                confidence="low",
+            )
+        ],
+    )
+    scouting = _StubScouting(report)
+    app.dependency_overrides[get_scouting_stats_service] = lambda: scouting
+    llm_calls = []
+
+    def fake_chat(messages):
+        llm_calls.append(messages)
+        return '{"answer":"They favor Champion comfort.","evidence_ids":["F1"]}'
+
+    monkeypatch.setattr(ai_coach_chat_service, "chat", fake_chat)
+
+    response = client.post("/ai-coach/chat", json=_chat_body())
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+    assert response.json()["evidence"][0]["id"] == "F1"
+    assert scouting.calls == [("opponent", {})]
+    assert len(llm_calls) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"question": "   ", "opponent_team_id": "opponent"},
+        {"question": "x" * 501, "opponent_team_id": "opponent"},
+        {"question": "help", "opponent_team_id": " "},
+        {
+            "question": "help",
+            "opponent_team_id": "opponent",
+            "current_draft": [
+                {
+                    "kind": "pick",
+                    "team_id": "team_a",
+                    "champion_id": f"c{index}",
+                }
+                for index in range(21)
+            ],
+        },
+    ],
+    ids=[
+        "missing-fields",
+        "blank-question",
+        "long-question",
+        "blank-team",
+        "too-many-actions",
+    ],
+)
+def test_chat_rejects_invalid_requests(client, body):
+    scouting = _StubScouting(_report())
+    app.dependency_overrides[get_scouting_stats_service] = lambda: scouting
+
+    response = client.post("/ai-coach/chat", json=body)
+
+    assert response.status_code == 422
+    assert scouting.calls == []
+
+
+def test_chat_maps_grid_database_errors_to_503(client):
+    class FailingScouting:
+        def get_report(self, team_id):
+            raise GridDatabaseError("Synthetic database failure")
+
+    app.dependency_overrides[get_scouting_stats_service] = FailingScouting
+
+    response = client.post("/ai-coach/chat", json=_chat_body())
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Synthetic database failure"
+
+
+def test_chat_is_documented_in_openapi(client):
+    operation = app.openapi()["paths"]["/ai-coach/chat"]["post"]
 
     assert "ai-coach" in operation["tags"]
     assert operation["requestBody"]["required"] is True

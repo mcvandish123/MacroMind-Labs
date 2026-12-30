@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   buildCritiqueRequest,
+  buildChatRequest,
   buildOpponentRequest,
   createContext,
   currentTurn,
@@ -382,6 +383,51 @@ test("the critique unlocks once every rival role is known", () => {
   const { opponent_picks } = buildCritiqueRequest(ready, ctx);
   assert.equal(opponent_picks.find((item) => item.champion_id === unclear.champion.id).role, "Bot");
   assert.deepEqual(opponent_picks.map((item) => item.role), ["Top", "Bot", "Mid", "Jungle", "Support"]);
+});
+
+test("chat draft context maps blue and red teams and includes known pick roles", () => {
+  const ctx = context();
+  const moves = [
+    pick("coach", "coach-blue", "Mid"),
+    pick("rival", "rival-red", null, "Top"),
+    ban("coach", "coach-ban"),
+    ban("rival", "rival-ban"),
+  ];
+
+  const request = buildChatRequest("  What do they pick?  ", moves, ctx);
+
+  assert.equal(request.question, "What do they pick?");
+  assert.equal(request.opponent_team_id, ctx.rivalTeamId);
+  assert.deepEqual(request.current_draft, [
+    { kind: "pick", team_id: "team_a", champion_id: "coach-blue", role: "Mid" },
+    { kind: "pick", team_id: "team_b", champion_id: "rival-red", role: "Top" },
+    { kind: "ban", team_id: "team_a", champion_id: "coach-ban" },
+    { kind: "ban", team_id: "team_b", champion_id: "rival-ban" },
+  ]);
+});
+
+test("chat draft context keeps blue and red team IDs when the coach is red", () => {
+  const ctx = context({ coach: "them" });
+  const request = buildChatRequest("Why these picks?", [pick("coach", "coach-red", "Support"), pick("rival", "rival-blue", null, "Jungle")], ctx);
+
+  assert.deepEqual(request.current_draft, [
+    { kind: "pick", team_id: "team_b", champion_id: "coach-red", role: "Support" },
+    { kind: "pick", team_id: "team_a", champion_id: "rival-blue", role: "Jungle" },
+  ]);
+});
+
+test("chat requests support an empty draft and reject invalid questions", () => {
+  const ctx = context();
+
+  assert.deepEqual(buildChatRequest("What should I watch for?", [], ctx).current_draft, []);
+  assert.equal(buildChatRequest("   ", [], ctx), null);
+  assert.equal(buildChatRequest("x".repeat(501), [], ctx), null);
+  assert.equal(buildChatRequest("A question", [], null), null);
+  const withoutDraftContext = buildChatRequest("A question", [], null, "rival-id");
+  assert.equal(withoutDraftContext.opponent_team_id, "rival-id");
+  assert.deepEqual(withoutDraftContext.current_draft, []);
+  assert.equal(buildChatRequest("A question", [pick("coach", "champ")], null, "rival-id"), null);
+  assert.equal(buildChatRequest("A question", [], null, "  "), null);
 });
 
 test("an unfinished draft has no critique request", () => {
