@@ -245,6 +245,7 @@ function DraftControls({
   rival: TeamData;
 }) {
   const [chosenRole, setChosenRole] = useState<CritiqueRole | null>(null);
+  const [pendingSelection, setPendingSelection] = useState<ChampionCatalogItem | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
 
   const { failure, moves, retry, setMoves } = draft;
@@ -261,21 +262,54 @@ function DraftControls({
   const lastRivalMove = moves.findLast((move) => move.drafter === "rival");
   const unclearPick = current ? null : pickWithoutRole(moves);
   const canUndo = undoCoachMove(moves) !== moves;
+  const canLockSelection = pendingSelection !== null && !unavailable.has(pendingSelection.id);
+  const canLock = pendingSelection ? canLockSelection : Boolean(turn && suggestion);
 
   function play(move: Move) {
     setMoves(playCoachMove(moves, move, context));
   }
 
-  function choose({ id, name }: ChampionCatalogItem) {
-    if (turn) play({ drafter: "coach", kind: turn.kind, champion: { id, name }, role, reason: "Your choice." });
-    else setMoves(playForRival(moves, { id, name }, context));
+  function choose(champion: ChampionCatalogItem) {
+    setPendingSelection(champion);
+    setPickerOpen(false);
+  }
+
+  function lockSelection() {
+    if (pendingSelection) {
+      if (!canLockSelection) return;
+
+      const champion = { id: pendingSelection.id, name: pendingSelection.name };
+      if (turn) {
+        play({ drafter: "coach", kind: turn.kind, champion, role, reason: "Your choice." });
+      } else if (failure && current?.drafter === "rival") {
+        setMoves(playForRival(moves, champion, context));
+      }
+      setPendingSelection(null);
+      return;
+    }
+
+    if (turn && suggestion) play(suggestion);
+  }
+
+  function retryRival() {
+    setPendingSelection(null);
+    setPickerOpen(false);
+    retry();
   }
 
   return (
     <div className="space-y-4">
       <div aria-live="polite" className="space-y-1 text-sm leading-6 text-slate-400">
         {lastRivalMove ? <RivalMove move={lastRivalMove} /> : null}
-        {!current ? (
+        {pendingSelection && current ? (
+          <p>
+            <span className="text-teal-300">
+              Selected {turn ? `your ${turn.kind}` : `the rival's ${current.kind}`}: {pendingSelection.name}
+              {turn?.kind === "pick" && role ? ` (${role})` : ""}.
+            </span>{" "}
+            Lock this choice to add it to the draft.
+          </p>
+        ) : !current ? (
           <p>
             {unclearPick
               ? `Set the role of ${unclearPick.champion.name} to get the critique.`
@@ -297,7 +331,7 @@ function DraftControls({
           <p>There is no suggestion for this turn. Choose a champion yourself.</p>
         )}
       </div>
-      {failure?.canRetry ? <LoadError message={failure.message} onRetry={retry} /> : null}
+      {failure?.canRetry ? <LoadError message={failure.message} onRetry={retryRival} /> : null}
       {failure && !failure.canRetry ? (
         <p className="rounded border border-rose-400/40 bg-rose-950/30 px-3 py-3 text-sm text-rose-100" role="alert">
           The rival has no move: {failure.message} Choose its champion yourself{canUndo ? ", or undo" : ""}.
@@ -323,7 +357,13 @@ function DraftControls({
         ) : null}
         {turn || failure ? (
           <button className={SECONDARY_BUTTON} onClick={() => setPickerOpen(true)} type="button">
-            {!turn ? "Choose for the rival" : suggestion ? "Choose another" : "Choose a champion"}
+            {!turn
+              ? pendingSelection
+                ? "Choose another"
+                : "Choose for the rival"
+              : suggestion || pendingSelection
+                ? "Choose another"
+                : "Choose a champion"}
           </button>
         ) : null}
         <button className={SECONDARY_BUTTON} disabled={!canUndo} onClick={() => setMoves(undoCoachMove(moves))} type="button">
@@ -332,14 +372,14 @@ function DraftControls({
         <button className={SECONDARY_BUTTON} disabled={!canUndo} onClick={() => setMoves([])} type="button">
           Restart
         </button>
-        {turn ? (
+        {turn || (failure && current?.drafter === "rival") ? (
           <button
             className={`${PRIMARY_BUTTON} w-full sm:ml-auto sm:w-auto`}
-            disabled={!suggestion}
-            onClick={() => suggestion && play(suggestion)}
+            disabled={!canLock}
+            onClick={lockSelection}
             type="button"
           >
-            {turn.kind === "ban" ? "Lock ban" : "Lock champion"}
+            {current?.kind === "ban" ? "Lock ban" : "Lock champion"}
           </button>
         ) : null}
       </div>
