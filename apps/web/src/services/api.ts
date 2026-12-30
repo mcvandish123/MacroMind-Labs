@@ -104,10 +104,16 @@ export type PlayerPool = {
   cs_lead_at_15_rate?: number | null;
   first_blood_rate?: number | null;
   confidence: ScoutingConfidenceTier;
-  champions: { champion_id: string; name: string; games: number; wins: number; last_played: string }[];
+  champions: { champion_id: string; name: string; games: number; wins: number; last_played: string; kda?: number | null }[];
 };
 
 export type TeamPools = GridTeam & { lineup_date: string; players: PlayerPool[] };
+
+export type TeamFirstPicks = GridTeam & {
+  games: number;
+  confidence: ScoutingConfidenceTier;
+  champions: { champion_id: string; name: string; games: number }[];
+};
 
 export type DraftAction = {
   kind: DraftActionKind;
@@ -174,6 +180,7 @@ export type PlannerDraft = {
   scenario_a: PlannerDraftSnapshot | null;
   scenario_b: PlannerDraftSnapshot | null;
   scenario_c: PlannerDraftSnapshot | null;
+  igl_roles?: Partial<Record<TeamId, string | null>>;
 };
 
 export type SeriesGridTeams = {
@@ -489,6 +496,7 @@ export const api = {
   getChampions: () => request<ChampionCatalogResponse>("/champions"),
   getGridTeams: () => request<GridTeam[]>("/teams"),
   getTeamPools: (teamId: string) => request<TeamPools>(`/teams/${encodeURIComponent(teamId)}/pools`),
+  getTeamFirstPicks: (teamId: string) => request<TeamFirstPicks>(`/teams/${encodeURIComponent(teamId)}/first-picks`),
   // AI Rival Coach
   getPracticeSeries: () => request<PracticeSeries[]>("/ai-coach/series"),
   getPracticeGames: (seriesId: string) =>

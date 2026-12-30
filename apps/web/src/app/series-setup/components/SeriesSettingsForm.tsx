@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-import { api, type ScenarioStyle, type ScoutingTeamOption, type SeriesGridTeams, type SeriesSetup, type SeriesSetupCreate } from "@/services/api";
+import { api, type GridTeam, type ScenarioStyle, type SeriesGridTeams, type SeriesSetup, type SeriesSetupCreate } from "@/services/api";
 
 import { matchGridTeam } from "../../series-planner/planner-state";
 import { STYLE_OPTIONS } from "../setup-state";
@@ -20,12 +20,8 @@ type TeamChoice = { name: string; gridId: string | null };
 
 const CURRENT = "__current__";
 
-function teamLabel(team: ScoutingTeamOption): string {
-  return team.name ?? team.team_id;
-}
-
 /** The team to show for a side: its saved GRID id, a team with the same name, or the saved name itself. */
-function initialChoice(name: string, gridId: string | null, teams: ScoutingTeamOption[]): TeamChoice {
+function initialChoice(name: string, gridId: string | null, teams: GridTeam[]): TeamChoice {
   const byId = gridId ? teams.find((team) => team.team_id === gridId) : undefined;
   const match = byId ?? (name ? matchGridTeam(name, teams) : undefined);
   return match ? { name: match.name ?? name, gridId: match.team_id } : { name, gridId: null };
@@ -42,7 +38,7 @@ function TeamField({
   id: string;
   label: string;
   /** null: the list could not load, so the name is typed. */
-  teams: ScoutingTeamOption[] | null;
+  teams: GridTeam[] | null;
   value: TeamChoice;
   otherGridId: string | null;
   onChange: (choice: TeamChoice) => void;
@@ -71,7 +67,7 @@ function TeamField({
         id={id}
         onChange={(event) => {
           const team = teams.find((item) => item.team_id === event.target.value);
-          if (team) onChange({ name: teamLabel(team), gridId: team.team_id });
+          if (team) onChange({ name: team.name, gridId: team.team_id });
         }}
         value={value.gridId ?? (value.name ? CURRENT : "")}
       >
@@ -82,7 +78,7 @@ function TeamField({
         ) : null}
         {teams.map((team) => (
           <option disabled={team.team_id === otherGridId} key={team.team_id} value={team.team_id}>
-            {teamLabel(team)}
+            {team.name}
           </option>
         ))}
       </select>
@@ -91,7 +87,7 @@ function TeamField({
 }
 
 export default function SeriesSettingsForm({ initial, submitting, onSubmit, onCancel }: SeriesSettingsFormProps) {
-  const [teams, setTeams] = useState<ScoutingTeamOption[] | null | undefined>(undefined);
+  const [teams, setTeams] = useState<GridTeam[] | null | undefined>(undefined);
   const [teamA, setTeamA] = useState<TeamChoice>({ name: initial?.blue_team ?? "", gridId: initial?.team_a_grid_id ?? null });
   const [teamB, setTeamB] = useState<TeamChoice>({ name: initial?.red_team ?? "", gridId: initial?.team_b_grid_id ?? null });
   const [bestOf, setBestOf] = useState<3 | 5>(initial?.best_of ?? 3);
@@ -100,14 +96,14 @@ export default function SeriesSettingsForm({ initial, submitting, onSubmit, onCa
   const [styleB, setStyleB] = useState<ScenarioStyle>(initial?.team_b_style ?? "balanced");
   const [localError, setLocalError] = useState<string | null>(null);
 
-  // Same team list as the Scout Report; Cloud9 is preselected for a new series.
+  // Load GRID teams from Supabase through /teams; Cloud9 is preselected for a new series.
   useEffect(() => {
     let cancelled = false;
     api
-      .getScoutingTeams()
+      .getGridTeams()
       .then((response) => {
         if (cancelled) return;
-        const list = [...response.teams].sort((a, b) => teamLabel(a).localeCompare(teamLabel(b)));
+        const list = [...response].sort((a, b) => a.name.localeCompare(b.name));
         if (!list.length) {
           setTeams(null);
           return;
@@ -116,8 +112,8 @@ export default function SeriesSettingsForm({ initial, submitting, onSubmit, onCa
         setTeamA((current) => {
           const choice = initialChoice(current.name, current.gridId, list);
           if (choice.gridId || initial) return choice;
-          const cloud9 = list.find((team) => /cloud\s*9/i.test(team.name ?? ""));
-          return cloud9 ? { name: teamLabel(cloud9), gridId: cloud9.team_id } : choice;
+          const cloud9 = list.find((team) => /cloud\s*9/i.test(team.name));
+          return cloud9 ? { name: cloud9.name, gridId: cloud9.team_id } : choice;
         });
         setTeamB((current) => initialChoice(current.name, current.gridId, list));
       })

@@ -178,7 +178,7 @@
 - **Changed:** Nothing in Junie's code was edited by hand. First picks are a separate endpoint so the AI Coach, which also reads the pools, does not get slower. No SQL file changed.
 - **Result:** 254 backend tests and ruff pass. Read-only checks against the real data matched a separate calculation: 499 champion KDAs and the first picks of 9 teams through the API, and the first-pick query for all 44 teams. The Planner screen does not show either number yet.
 - **Time saved:** Not measured
-- **PR:** Pending (feature/planner-champion-stats)
+- **PR:** [#35](https://github.com/mcvandish123/MacroMind-Labs/pull/35)
 
 ### 2026-12-27 · Lucas Brandon Santos · Series Planner Figma redesign and interactive states
 
@@ -211,3 +211,13 @@
 - **Result:** ESLint and the TypeScript check passed. In the browser, against an in-memory API with a made-up champion list, Pick opened the new modal, search worked, and choosing a champion filled the slot and closed it, with no console errors. Picks with real GRID catalog data were not checked.
 - **Time saved:** Not measured
 - **PR:** Not opened yet (feat/series-setup)
+
+### 2026-12-30 · Alexzander Rojan Payot · Series Planner saved IGL, opponent first pick and champion KDA on screen
+
+- **Tool:** Junie in PyCharm for the code and test. Claude Code in the PyCharm terminal for the plan, review and browser checks.
+- **Asked:** Connect the backend data from #28 and #35 to the Planner screen, and stop the page from erasing a saved IGL.
+- **Produced:** The Planner now loads and saves `igl_roles`. Live Insights shows the opponent's (Team B) most common first pick with its count and confidence. The player profile shows KDA for each champion.
+- **Changed:** Nothing in Junie's code was edited by hand. The first pick loads on its own, so it shows even when scouting data is unavailable. No backend or SQL change.
+- **Result:** 62 web and 551 backend tests, lint and the type check pass (except the existing errors from the three empty pages). In the browser with real GRID data and series kept in memory: the IGL survived opening, changing, removing and refreshing; first picks of 3 teams and 60 champion KDAs of 10 players matched the API. Saving to the live database and mobile widths were not checked.
+- **Time saved:** Not measured
+- **PR:** Pending (feature/planner-connect-first-picks-igl)

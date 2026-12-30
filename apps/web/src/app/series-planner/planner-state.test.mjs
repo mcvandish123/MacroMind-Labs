@@ -10,6 +10,7 @@ import {
   getPoolWarning,
   isCurrentDraftActionResponse,
   matchGridTeam,
+  restoreIglRoles,
   restorePlannerSnapshot,
 } from "./planner-state.ts";
 
@@ -88,6 +89,13 @@ test("typed team names match one GRID team or none", () => {
   assert.equal(matchGridTeam("karmine corp", teams)?.name, "Karmine Corp");
   assert.equal(matchGridTeam("Team", teams), undefined);
   assert.equal(matchGridTeam("", teams), undefined);
+});
+
+test("saved IGL roles restore valid roles and clear missing or unknown values", () => {
+  assert.deepEqual(restoreIglRoles({ team_a: "Jungle", team_b: null }), { team_a: "Jungle", team_b: null });
+  assert.deepEqual(restoreIglRoles({}), { team_a: null, team_b: null });
+  assert.deepEqual(restoreIglRoles(undefined), { team_a: null, team_b: null });
+  assert.deepEqual(restoreIglRoles({ team_a: "Coach" }), { team_a: null, team_b: null });
 });
 
 test("GRID matching accepts nullable team names", () => {
