@@ -3,6 +3,7 @@ import type {
   DraftAction,
   DraftBranch,
   DraftState,
+  PlannerDraft,
   PlannerDraftSnapshot,
   PlayerPool,
   Series,
@@ -59,6 +60,15 @@ export function restorePlannerSnapshot(snapshot: PlannerDraftSnapshot): PlannerS
     },
     completedGames,
     score,
+  };
+}
+
+export function restoreIglRoles(saved: PlannerDraft["igl_roles"]): Record<TeamId, DraftRole | null> {
+  const teamARole = saved?.team_a;
+  const teamBRole = saved?.team_b;
+  return {
+    team_a: DRAFT_ROLES.includes(teamARole as DraftRole) ? (teamARole as DraftRole) : null,
+    team_b: DRAFT_ROLES.includes(teamBRole as DraftRole) ? (teamBRole as DraftRole) : null,
   };
 }
 

@@ -1,6 +1,9 @@
 "use client";
 
-import type { ChampionCatalogItem, CompletedGame, DraftState, TeamId, TeamPools } from "@/services/api";
+import { useEffect, useState } from "react";
+
+import ConfidenceBadge from "@/features/scouting/ConfidenceBadge";
+import { api, type ChampionCatalogItem, type CompletedGame, type DraftState, type TeamFirstPicks, type TeamId, type TeamPools } from "@/services/api";
 import { DRAFT_ROLES, getPoolWarning, getRolePick, SCENARIO_BRANCHES, type DraftRole, type ScenarioBranch, type ScenarioSnapshots } from "../planner-state";
 
 import ScoutingInsightsPanel from "./ScoutingInsightsPanel";
@@ -11,6 +14,45 @@ const BRANCH_LABELS: Record<ScenarioBranch, string> = {
   scenario_b: "Scenario B",
   scenario_c: "Scenario C",
 };
+
+function OpponentFirstPick({ enabled, teamId, teamName }: { enabled: boolean; teamId: string | null; teamName: string }) {
+  const [loadResult, setLoadResult] = useState<{
+    teamId: string;
+    firstPicks?: TeamFirstPicks;
+    error?: boolean;
+  } | null>(null);
+  const currentResult = loadResult?.teamId === teamId ? loadResult : null;
+
+  useEffect(() => {
+    if (!enabled || !teamId || loadResult?.teamId === teamId) return;
+    let active = true;
+    api
+      .getTeamFirstPicks(teamId)
+      .then((firstPicks) => active && setLoadResult({ teamId, firstPicks }))
+      .catch(() => active && setLoadResult({ teamId, error: true }));
+    return () => {
+      active = false;
+    };
+  }, [enabled, loadResult?.teamId, teamId]);
+
+  if (!enabled || !teamId) return null;
+
+  return (
+    <div className="mb-2 rounded border border-[#785A28]/70 bg-[#010A13] p-3 text-[10px] leading-4 text-[#A09B8C]">
+      {!currentResult ? (
+        <p role="status">Loading first picks…</p>
+      ) : currentResult.error || !currentResult.firstPicks?.champions.length ? (
+        <p role="status">First-pick data is unavailable for {teamName}.</p>
+      ) : (
+        <>
+          <p className="font-semibold text-[#F0E6D2]">{teamName} opens with {currentResult.firstPicks.champions[0].name}</p>
+          <p className="mt-1">Their first pick in {currentResult.firstPicks.champions[0].games} of their last {currentResult.firstPicks.games} games</p>
+          <div className="mt-1"><ConfidenceBadge tier={currentResult.firstPicks.confidence} sampleSize={currentResult.firstPicks.games} /></div>
+        </>
+      )}
+    </div>
+  );
+}
 
 export default function LiveInsightsPanel({
   open,
@@ -114,6 +156,7 @@ export default function LiveInsightsPanel({
 
         <section aria-labelledby="live-scouting-title">
           <h3 className="mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-[#C8AA6E]" id="live-scouting-title">Scouting</h3>
+          <OpponentFirstPick enabled={open} teamId={gridTeamIds.team_b} teamName={teamNames.team_b} />
           <ScoutingInsightsPanel
             champions={champions}
             compact

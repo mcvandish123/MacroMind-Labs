@@ -28,6 +28,7 @@ import {
   getOverflowCount,
   isCurrentDraftActionResponse,
   matchGridTeam,
+  restoreIglRoles,
   restorePlannerSnapshot,
   SCENARIO_BRANCHES,
   type DraftRole,
@@ -462,6 +463,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
 
         if (savedDraft) {
           const main = restorePlannerSnapshot(savedDraft.main);
+          setIglRoles(restoreIglRoles(savedDraft.igl_roles));
           const nextScenarios: ScenarioSnapshots = {
             scenario_a: savedDraft.scenario_a ? restorePlannerSnapshot(savedDraft.scenario_a) : null,
             scenario_b: savedDraft.scenario_b ? restorePlannerSnapshot(savedDraft.scenario_b) : null,
@@ -576,6 +578,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
       scenario_a: snapshot(scenarioSnapshots.scenario_a),
       scenario_b: snapshot(scenarioSnapshots.scenario_b),
       scenario_c: snapshot(scenarioSnapshots.scenario_c),
+      igl_roles: iglRoles,
     };
     const timer = window.setTimeout(() => {
       const requestVersion = ++draftSaveVersion.current;
@@ -595,7 +598,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
         });
     }, 800);
     return () => window.clearTimeout(timer);
-  }, [activeSeriesId, completedGames, mainDraft, scenarioSnapshots]);
+  }, [activeSeriesId, completedGames, iglRoles, mainDraft, scenarioSnapshots]);
 
   function setBlueSide(teamId: TeamId | "") {
     if (!teamId) {

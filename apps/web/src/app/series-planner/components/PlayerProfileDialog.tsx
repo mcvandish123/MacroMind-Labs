@@ -114,6 +114,7 @@ export default function PlayerProfileDialog({
                       <div className="flex justify-between gap-1"><dt>Observed games</dt><dd>{champion.games}</dd></div>
                       <div className="flex justify-between gap-1"><dt>Sample share</dt><dd>{percentage(pickShare)}</dd></div>
                       <div className="flex justify-between gap-1"><dt>Win rate</dt><dd>{percentage(championWinRate)}</dd></div>
+                      <div className="flex justify-between gap-1"><dt>KDA</dt><dd>{champion.kda == null ? "—" : champion.kda.toFixed(1)}</dd></div>
                     </dl>
                   </li>
                 );

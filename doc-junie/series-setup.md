@@ -102,3 +102,13 @@
 - **Result:** ESLint and the TypeScript check passed. Every change was clicked through in the browser against an in-memory API with made-up data, with no console errors. The team list was faked in the page. Mobile widths and keyboard-only use of the Insert menu were not checked.
 - **Time saved:** Not measured
 - **PR:** Not opened yet (feat/series-setup)
+
+### 2026-12-30 · Alexzander Rojan Payot · Series Setup team list from Supabase
+
+- **Tool:** Junie in PyCharm for the code. Claude Code in the PyCharm terminal for the plan, review and browser checks.
+- **Asked:** Load the team dropdown without the GRID files, which take minutes to load after a backend restart and won't be on a hosted server.
+- **Produced:** `components/SeriesSettingsForm.tsx` now uses `GET /teams` (Supabase) instead of `GET /scouting/teams` (GRID files).
+- **Changed:** Nothing in Junie's code was edited by hand. The design and `/scouting/teams` are unchanged; the Scout Report still uses that endpoint.
+- **Result:** Both lists have the same 44 teams. In the browser without the GRID files: the list loaded with the page, Cloud9 was preselected, the same team was blocked for both sides, the right team ids were saved, an older custom name was kept, and the text box appeared when the list failed.
+- **Time saved:** Not measured
+- **PR:** Pending (feature/planner-connect-first-picks-igl)
