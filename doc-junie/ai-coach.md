@@ -219,3 +219,13 @@
 - **Result:** Arielle reported running formatting and test commands; results were not shared. Frontend integration remains assigned separately.
 - **Time saved:** ~
 - **PR:** #40
+
+### 2026-12-30 · Arielle · AI Coach chat and practice UX
+
+- **Tool:** Junie in PyCharm (JetBrains AI Ultimate)
+- **Asked:** Add a single-question opponent chat to `/practice`, then make chat submissions and manual draft choices clearer.
+- **Produced:** A chat panel connected to `POST /ai-coach/chat`, showing the submitted question, answer and cited evidence; it clears the input, scrolls to the exchange and blocks duplicate in-flight requests. “Choose another” now stages a pick or ban until the user explicitly locks it.
+- **Changed:** Added frontend chat types/client integration and draft-context mapping, plus chat and draft confirmation UI states. Backend chat and synthetic tests were added earlier in this branch; no live provider call was used for automated checks.
+- **Result:** Backend suite passed 569 tests; practice-state tests passed (35), and targeted ESLint checks passed. The frontend build reached type-checking but failed on generated route-validator errors in unrelated pages. Browser verification of the final interaction was not performed; specific questions can still receive a generic unavailable response, and chat does not receive the rival engine's pick reasons.
+- **Time saved:** ~
+- **PR:** #50

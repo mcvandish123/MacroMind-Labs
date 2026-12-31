@@ -225,6 +225,33 @@ export type PracticeGame = {
   draft: PracticeDraftAction[];
 };
 
+export type ChatDraftAction = {
+  kind: "pick" | "ban";
+  team_id: "team_a" | "team_b";
+  champion_id: string;
+  role?: CritiqueRole;
+};
+
+export type ChatRequest = {
+  question: string;
+  opponent_team_id: string;
+  current_draft: ChatDraftAction[];
+};
+
+export type ChatEvidence = {
+  id: string;
+  statement: string;
+  sample_size: number;
+  confidence: ScoutingConfidenceTier;
+};
+
+export type ChatResponse = {
+  status: "ok" | "insufficient_data" | "unavailable";
+  answer: string | null;
+  evidence: ChatEvidence[];
+  message: string | null;
+};
+
 export type ComfortPick = {
   champion_id: string;
   champion_name: string | null;

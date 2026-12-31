@@ -8,21 +8,21 @@ import { LaneIcon } from "@/features/champion-assets/ChampionArt";
 import { api, type PracticeGame, type PracticeSeries } from "@/services/api";
 
 import { MAP_IMAGE } from "../series-setup/map-projection";
+import CoachPanel from "./CoachPanel";
 import CritiquePanel from "./CritiquePanel";
 import DraftPanel from "./DraftPanel";
 import LoadError from "./LoadError";
 import Panel from "./Panel";
 import { buildCritiqueRequest, createContext, PRACTICE_ROLES } from "./practice-state";
 import { seriesLabel } from "./practice-utils";
-import { EMPTY_BOX, FIELD_LABEL, GOLD_LABEL, SELECT, TEAL_LABEL } from "./styles";
+import { FIELD_LABEL, SELECT } from "./styles";
 import TendenciesPanel from "./TendenciesPanel";
 import { useDraft } from "./use-draft";
 import { useLoad, type Loaded } from "./use-load";
 
-// The strategy board, laning map and chat stay disabled until the changes that make them work.
+// The strategy board and laning map stay placeholders until the changes that make them work.
 const CARD_FILTERS = ["All cards", "Scenarios", "Lanes", "Items", "Analytics", "Docs"];
 const STRATEGY_CARDS = ["Bot lane strategy", "Item strategy"];
-const QUICK_PROMPTS = ["Show a safer bot lane option", "Plan around their jungle", "Explain this to my players"];
 // Stable functions, so useLoad only runs again when its key changes.
 const loadSeries = () => api.getPracticeSeries();
 const loadCatalog = () => api.getChampions();
@@ -148,8 +148,8 @@ export default function PracticeBoard() {
           </div>
         ) : null}
 
-        <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_360px]">
-          {/* A new match, team or game starts a new draft. */}
+        {/* A new match, team or game starts a new draft and chat session. */}
+        <div className="mt-6">
           <PracticeSession
             coachTeamId={coachTeamId}
             game={game}
@@ -157,7 +157,6 @@ export default function PracticeBoard() {
             key={`${seriesId}:${coachTeamId}:${game?.game_id ?? ""}`}
             series={series}
           />
-          <CoachPanel />
         </div>
       </div>
 
@@ -219,28 +218,31 @@ function PracticeSession({
   );
 
   return (
-    <div className="min-w-0 space-y-6">
-      <DraftPanel
-        coach={{ name: coachTeam?.name ?? "", pools: coachPools }}
-        context={context}
-        draft={draft}
-        notice={notice}
-        rival={{ name: rivalTeam?.name ?? "", pools: rivalPools }}
-      />
-      <StrategyBoard />
-      <div className="grid gap-6 md:grid-cols-2">
-        <LaningPanel />
-        <TendenciesPanel tendencies={tendencies} />
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="min-w-0 space-y-6">
+        <DraftPanel
+          coach={{ name: coachTeam?.name ?? "", pools: coachPools }}
+          context={context}
+          draft={draft}
+          notice={notice}
+          rival={{ name: rivalTeam?.name ?? "", pools: rivalPools }}
+        />
+        <StrategyBoard />
+        <div className="grid gap-6 md:grid-cols-2">
+          <LaningPanel />
+          <TendenciesPanel tendencies={tendencies} />
+        </div>
+        <Panel title="Why this plan works">
+          <p className="text-sm leading-6 text-slate-400">
+            The reasons behind the plan appear here, with the past games they come from.
+          </p>
+        </Panel>
+        <CritiquePanel
+          key={critiqueRequest ? JSON.stringify(critiqueRequest) : "unfinished"}
+          request={critiqueRequest}
+        />
       </div>
-      <Panel title="Why this plan works">
-        <p className="text-sm leading-6 text-slate-400">
-          The reasons behind the plan appear here, with the past games they come from.
-        </p>
-      </Panel>
-      <CritiquePanel
-        key={critiqueRequest ? JSON.stringify(critiqueRequest) : "unfinished"}
-        request={critiqueRequest}
-      />
+      <CoachPanel context={context} moves={draft.moves} opponentTeamId={rivalTeam?.team_id ?? null} />
     </div>
   );
 }
@@ -303,53 +305,5 @@ function LaningPanel() {
   );
 }
 
-function CoachPanel() {
-  return (
-    <Panel className="flex flex-col" title="AI Coach">
-      <p className={TEAL_LABEL}>Opponent-aware practice</p>
-      <p className="mt-2 text-sm leading-6 text-slate-400">Answers will use evidence from the selected match.</p>
-      <p className={`mt-5 ${EMPTY_BOX}`}>No messages yet</p>
+// Chat shares this session's selection key, so changing games resets it with the draft.
 
-      <div className="mt-8 lg:mt-auto lg:pt-8">
-        <h3 className={GOLD_LABEL}>AI chatbox</h3>
-        <ul className="mt-3 space-y-3">
-          {QUICK_PROMPTS.map((prompt) => (
-            <li key={prompt}>
-              <button
-                className="flex w-full items-center justify-between gap-3 border border-[#785A28] px-3 py-2.5 text-left text-sm text-slate-300 disabled:cursor-not-allowed"
-                disabled
-                type="button"
-              >
-                {prompt}
-                <span aria-hidden="true" className="text-[#c8aa6e]">
-                  +
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        <div className="mt-3 border border-teal-400/70 bg-[#050b15] p-3">
-          <label className="sr-only" htmlFor="coach-question">
-            Ask about this match
-          </label>
-          <textarea
-            className="block w-full resize-none bg-transparent text-sm text-slate-200 placeholder:text-slate-400 disabled:cursor-not-allowed"
-            disabled
-            id="coach-question"
-            placeholder="Ask about this match…"
-            rows={2}
-          />
-          <div className="mt-2 flex justify-end">
-            <button
-              className="rounded bg-teal-400 px-4 py-1.5 text-sm font-bold text-[#04202a] disabled:cursor-not-allowed disabled:opacity-50"
-              disabled
-              type="button"
-            >
-              Send
-            </button>
-          </div>
-        </div>
-      </div>
-    </Panel>
-  );
-}

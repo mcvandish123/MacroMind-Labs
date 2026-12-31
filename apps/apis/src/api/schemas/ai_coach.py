@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from api.schemas.scouting import ScoutingConfidenceTier
 
@@ -9,6 +9,7 @@ from api.schemas.scouting import ScoutingConfidenceTier
 
 Role = Literal["Top", "Jungle", "Mid", "Bot", "Support"]
 CritiqueStatus = Literal["ok", "insufficient_data", "unavailable"]
+ChatStatus = Literal["ok", "insufficient_data", "unavailable"]
 
 
 class CritiquePick(BaseModel):
@@ -56,6 +57,52 @@ class CritiqueResult(BaseModel):
     strengths: list[CritiqueItem] = Field(default_factory=list)
     problems: list[CritiqueItem] = Field(default_factory=list)
     takeaway: str | None = None
+    message: str | None = None
+
+
+# --- Opponent chat ------------------------------------------------------------
+
+
+class ChatDraftAction(BaseModel):
+    """One bounded, client-supplied action from the current practice draft."""
+
+    kind: Literal["pick", "ban"]
+    team_id: Literal["team_a", "team_b"]
+    champion_id: str = Field(min_length=1, max_length=128)
+    role: Role | None = None
+
+
+class ChatRequest(BaseModel):
+    """One question about an opponent, optionally with the current draft context."""
+
+    question: str = Field(min_length=1, max_length=500)
+    opponent_team_id: str = Field(min_length=1, max_length=128, pattern=r".*\S.*")
+    current_draft: list[ChatDraftAction] = Field(default_factory=list, max_length=20)
+
+    @field_validator("question")
+    @classmethod
+    def question_is_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("question must not be blank")
+        return value
+
+
+class ChatEvidence(BaseModel):
+    """A server-computed scouting fact used to support a chat answer."""
+
+    id: str = Field(pattern=r"^F\d+$")
+    statement: str = Field(min_length=1)
+    sample_size: int = Field(ge=0)
+    confidence: ScoutingConfidenceTier
+
+
+class ChatResponse(BaseModel):
+    """One grounded answer and the scouting facts the model cited."""
+
+    status: ChatStatus
+    answer: str | None = None
+    evidence: list[ChatEvidence] = Field(default_factory=list)
     message: str | None = None
 
 

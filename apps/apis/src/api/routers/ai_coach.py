@@ -8,6 +8,8 @@ from api.core.config import settings
 from api.routers.scouting import get_scouting_stats_service
 from api.routers.teams import get_player_pools_provider
 from api.schemas.ai_coach import (
+    ChatRequest,
+    ChatResponse,
     CritiqueRequest,
     CritiqueResult,
     OpponentTendencies,
@@ -18,6 +20,7 @@ from api.schemas.ai_coach_opponent import (
     OpponentActionRequest,
     OpponentActionResponse,
 )
+from api.services.ai_coach_chat import chat_with_opponent
 from api.services.ai_coach_critique import critique_draft
 from api.services.ai_coach_matches import AiCoachMatchesProvider
 from api.services.ai_coach_opponent import DraftHistoryProvider, choose_action
@@ -60,6 +63,18 @@ MatchesProvider = Annotated[AiCoachMatchesProvider, Depends(get_matches_provider
 HistoryProvider = Annotated[DraftHistoryProvider, Depends(get_draft_history_provider)]
 
 TeamIdQuery = Annotated[str, Query(min_length=1, max_length=128, pattern=r".*\S.*")]
+
+
+@router.post("/chat", response_model=ChatResponse)
+def post_chat(request: ChatRequest, scouting: ScoutingService) -> ChatResponse:
+    """Send the question, draft and scouting facts to the configured LLM.
+
+    Cited evidence links to computed facts but does not prove every generated claim.
+    """
+    try:
+        return chat_with_opponent(request, scouting)
+    except GridDatabaseError as error:
+        raise _database_unavailable(error) from error
 
 
 @router.get("/tendencies", response_model=OpponentTendencies)

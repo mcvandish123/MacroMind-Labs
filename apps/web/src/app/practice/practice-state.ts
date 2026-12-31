@@ -1,4 +1,6 @@
 import type {
+  ChatDraftAction,
+  ChatRequest,
   ChampionCatalogItem,
   CompletedGame,
   CritiquePick,
@@ -286,6 +288,57 @@ export function buildOpponentRequest(moves: Move[], context: DraftContext): Oppo
     team_grid_id: context.rivalTeamId,
     user_grid_id: context.coachTeamId,
     before_game_id: context.game.game_id,
+  };
+}
+
+/** One chat request with the current draft snapshot, or null when its inputs are invalid. */
+export function buildChatRequest(
+  question: string,
+  moves: Move[],
+  context: DraftContext | null,
+  opponentTeamId: string | null = context?.rivalTeamId ?? null,
+): ChatRequest | null {
+  const trimmedQuestion = question.trim();
+  const selectedOpponentId = context?.rivalTeamId ?? opponentTeamId;
+  if (
+    !selectedOpponentId?.trim() ||
+    (!context && moves.length > 0) ||
+    !trimmedQuestion ||
+    question.length > 500 ||
+    moves.length > 20
+  ) {
+    return null;
+  }
+
+  let currentDraft: ChatDraftAction[] = [];
+  if (context) {
+    const coach: TeamId = context.coachSide === "blue" ? "team_a" : "team_b";
+    const rival: TeamId = coach === "team_a" ? "team_b" : "team_a";
+    const rolesByPick = new Map<string, CritiqueRole>();
+    for (const drafter of ["coach", "rival"] as const) {
+      for (const { champion, role } of teamPicks(moves, drafter)) {
+        if (role) rolesByPick.set(`${drafter}:${champion.id}`, role);
+      }
+    }
+
+    currentDraft = moves.map((move) => {
+      const action: ChatDraftAction = {
+        kind: move.kind,
+        team_id: move.drafter === "coach" ? coach : rival,
+        champion_id: move.champion.id,
+      };
+      if (move.kind === "pick") {
+        const role = rolesByPick.get(`${move.drafter}:${move.champion.id}`);
+        if (role) action.role = role;
+      }
+      return action;
+    });
+  }
+
+  return {
+    question: trimmedQuestion,
+    opponent_team_id: selectedOpponentId,
+    current_draft: currentDraft,
   };
 }
 

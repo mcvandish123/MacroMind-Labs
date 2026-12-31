@@ -2,6 +2,8 @@ import type {
   CritiqueRequest,
   CritiqueResult,
   CritiqueRole,
+  ChatRequest,
+  ChatResponse,
   OpponentTendencies,
   PracticeGame,
   PracticeSeries,
@@ -16,6 +18,10 @@ import type {
 } from "./api-types";
 
 export type {
+  ChatDraftAction,
+  ChatEvidence,
+  ChatRequest,
+  ChatResponse,
   ChampionObservation,
   ComfortPick,
   CritiqueItem,
@@ -503,6 +509,8 @@ export const api = {
     request<PracticeGame[]>(`/ai-coach/series/${encodeURIComponent(seriesId)}/games`),
   getOpponentTendencies: (teamId: string) =>
     request<OpponentTendencies>(`/ai-coach/tendencies?${new URLSearchParams({ team_id: teamId }).toString()}`),
+  chatWithOpponent: (body: ChatRequest) =>
+    request<ChatResponse>("/ai-coach/chat", { method: "POST", body: JSON.stringify(body) }),
   critiqueDraft: (body: CritiqueRequest) =>
     request<CritiqueResult>("/ai-coach/critique", { method: "POST", body: JSON.stringify(body) }),
   getOpponentAction: (body: OpponentActionRequest) =>
