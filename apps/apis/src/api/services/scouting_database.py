@@ -143,7 +143,7 @@ def _build_game(
             champion_name=action["champion_name"],
         )
         for action in action_rows
-        # A missed ban has no champion, so the draft counts as partial, as in the files.
+        # A missed ban has no champion, but still occupies a ban slot.
         if action["champion_id"] and action["team_id"] in teams
     ]
     winner = row["winner_team_id"]
@@ -156,20 +156,31 @@ def _build_game(
         winner_team_id=winner if winner in teams else None,
         teams=list(teams.values()),
         draft_actions=actions,
-        draft_coverage=_coverage(actions, len(action_rows), teams),
+        draft_coverage=_coverage(actions, action_rows, teams),
     )
 
 
 def _coverage(
-    actions: list[ScoutingDraftAction], recorded: int, team_ids: dict[str, ScoutingTeam]
+    actions: list[ScoutingDraftAction],
+    action_rows: list[dict[str, Any]],
+    team_ids: dict[str, ScoutingTeam],
 ) -> DraftCoverage:
-    """The same rule as GridDataLoader: five picks and five bans for each team."""
+    """A missed ban may have no champion, but all picks and ban slots must be covered."""
     if not actions:
         return "missing"
     counts = Counter((action.team_id, action.kind) for action in actions)
-    full = {
-        (team_id, kind): size
+    missed_bans_by_team = Counter(
+        row["team_id"]
+        for row in action_rows
+        if row.get("action") == "ban"
+        and row.get("champion_id") is None
+        and row.get("team_id") in team_ids
+    )
+    missed_bans = sum(missed_bans_by_team.values())
+    no_unexpected_dropped_rows = len(actions) + missed_bans == len(action_rows)
+    complete_counts = all(
+        counts[(team_id, "pick")] == PICKS_PER_TEAM
+        and counts[(team_id, "ban")] + missed_bans_by_team[team_id] <= BANS_PER_TEAM
         for team_id in team_ids
-        for kind, size in (("pick", PICKS_PER_TEAM), ("ban", BANS_PER_TEAM))
-    }
-    return "complete" if len(actions) == recorded and counts == full else "partial"
+    )
+    return "complete" if no_unexpected_dropped_rows and complete_counts else "partial"

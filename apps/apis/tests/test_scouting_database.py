@@ -261,8 +261,8 @@ def test_reports_match_the_grid_files(services, team_id, filters):
 def test_comparison_covers_every_kind_of_gap(services):
     coverage = services[1].get_report("t1").coverage
 
-    assert coverage.complete_draft_games == 24 + 1 + 1  # full, no-sides and fragment
-    assert coverage.partial_draft_games == 3
+    assert coverage.complete_draft_games == 24 + 1 + 1 + 2  # full, no-sides, fragment and skipped bans
+    assert coverage.partial_draft_games == 1
     assert coverage.missing_draft_games == 1
     assert coverage.games_without_side == 1
     assert services[1].get_report("t3").coverage.games_without_dates == 3
@@ -322,12 +322,12 @@ def _game_row(**changes):
     }
 
 
-def _action_row(seq, team_id, champion_id="c01"):
+def _action_row(seq, team_id, champion_id="c01", action="ban"):
     return {
         "game_id": "g1",
         "seq": seq,
         "team_id": team_id,
-        "action": "ban",
+        "action": action,
         "champion_id": champion_id,
         "champion_name": CHAMPIONS.get(champion_id),
     }
@@ -363,6 +363,25 @@ def test_a_draft_with_only_missed_bans_counts_as_missing():
     game = build_series([_game_row()], [_action_row(1, "t1", None)])["s1"].games[0]
 
     assert game.draft_coverage == "missing"
+
+
+def test_a_missed_ban_row_does_not_make_an_otherwise_complete_draft_partial():
+    action_rows = []
+    sequence = 1
+    for team_id in ("t1", "t2"):
+        for index in range(5):
+            champion_id = None if team_id == "t1" and index == 0 else f"ban-{team_id}-{index}"
+            action_rows.append(_action_row(sequence, team_id, champion_id))
+            sequence += 1
+    for team_id in ("t1", "t2"):
+        for index in range(5):
+            action_rows.append(_action_row(sequence, team_id, f"pick-{team_id}-{index}", "pick"))
+            sequence += 1
+
+    game = build_series([_game_row()], action_rows)["s1"].games[0]
+
+    assert len(game.draft_actions) == 19
+    assert game.draft_coverage == "complete"
 
 
 # --- Loading once ------------------------------------------------------------------

@@ -76,7 +76,11 @@ function DraftActions({
   return (
     <p className="text-[10px] leading-4 text-[#A09B8C]">
       <span className="font-bold text-[#F0E6D2]">{kind === "pick" ? "Picks" : "Bans"}: </span>
-      {actions.length ? actions.map((action) => championNames.get(action.champion_id) ?? action.champion_id).join(", ") : "—"}
+      {actions.length
+        ? actions.map((action) => action.champion_id
+            ? championNames.get(action.champion_id) ?? action.champion_id
+            : "No ban").join(", ")
+        : "—"}
     </p>
   );
 }

@@ -145,8 +145,9 @@ export function getFearlessLockedChampions(completedGames: CompletedGame[]): str
     ...new Set(
       completedGames.flatMap((game) =>
         game.actions
-          .filter((action) => action.kind === "pick")
-          .map((action) => action.champion_id),
+          .flatMap((action) =>
+            action.kind === "pick" && action.champion_id ? [action.champion_id] : [],
+          ),
       ),
     ),
   ];

@@ -44,7 +44,7 @@ export function fillFromDraft(
   let missingIcons = 0;
   let next = elements;
   for (const action of actions) {
-    if (action.kind !== "pick" || !action.role) continue;
+    if (action.kind !== "pick" || !action.role || !action.champion_id) continue;
     const role = DRAFT_ROLE_TO_MAP[action.role];
     const art = getChampionArt(names.get(action.champion_id) ?? action.champion_id);
     if (!role || !art) continue;

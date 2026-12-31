@@ -158,16 +158,19 @@ def _validate_actions(
 
     for action in actions:
         if action.kind == "ban":
-            if action.champion_id in bans:
-                raise DraftRuleError("duplicate_ban", "A champion cannot be banned more than once.")
-            if action.champion_id in picks:
-                raise DraftRuleError("champion_picked", "A picked champion cannot be banned.")
             if ban_counts[action.team_id] >= BANS_PER_TEAM:
                 raise DraftRuleError("ban_limit_reached", "A team cannot have more than five bans.")
-            bans.add(action.champion_id)
+            if action.champion_id is not None:
+                if action.champion_id in bans:
+                    raise DraftRuleError("duplicate_ban", "A champion cannot be banned more than once.")
+                if action.champion_id in picks:
+                    raise DraftRuleError("champion_picked", "A picked champion cannot be banned.")
+                bans.add(action.champion_id)
             ban_counts[action.team_id] += 1
             continue
 
+        if action.champion_id is None:
+            raise DraftRuleError("invalid_draft", "A pick must include a champion.")
         if action.champion_id in bans:
             raise DraftRuleError("champion_banned", "A banned champion cannot be picked.")
         if action.champion_id in picks:

@@ -221,3 +221,13 @@
 - **Result:** 62 web and 551 backend tests, lint and the type check pass (except the existing errors from the three empty pages). In the browser with real GRID data and series kept in memory: the IGL survived opening, changing, removing and refreshing; first picks of 3 teams and 60 champion KDAs of 10 players matched the API. Saving to the live database and mobile widths were not checked.
 - **Time saved:** Not measured
 - **PR:** Pending (feature/planner-connect-first-picks-igl)
+
+### 2026-12-30 · Lucas Brandon Santos · Series Planner skipped bans
+
+- **Tool:** Junie in PyCharm; PowerShell.
+- **Asked:** Let the Planner record a ban that a team skipped, so those games can be completed and reach the Scout Report's Game Summaries. Part of the Scout Report skipped-ban fix (see [scouting.md](scouting.md)).
+- **Produced:** A "Skip ban" button in the champion picker, shown only for ban slots. A skipped ban shows as a dashed "None" square on the board, and as "No ban" in the what-if branch point list and in Game Summaries.
+- **Changed:** A ban's `champion_id` can now be `null` (`apps/apis/src/api/schemas/planner.py`, `apps/web/src/services/api.ts`); a pick still needs a champion. `draft_rules.py` counts a skipped ban as one of the team's 5 ban slots and skips the duplicate and picked checks for it. `PlannerBoard.tsx`, `ChampionPicker.tsx`, `ChampionPoolsPanel.tsx`, `planner-state.ts` and `series-setup/series-links.ts` handle a missing champion, and skipped bans never add Fearless locks. New tests in `tests/test_draft_rules.py`.
+- **Result:** 559 backend tests, 62 web tests and `npm run lint` pass. Older saved drafts always have a champion, so they are not affected. Junie did not click through the button in a browser, and no draft with a skipped ban was saved to live Supabase.
+- **Time saved:** Not measured
+- **PR:** Pending (fix/scouting-skipped-bans)

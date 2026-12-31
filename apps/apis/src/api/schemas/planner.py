@@ -30,17 +30,25 @@ TeamSideAssignments = dict[TeamId, GameSide]
 class DraftAction(BaseModel):
     kind: ActionKind
     team_id: TeamId
-    champion_id: str
+    champion_id: str | None = None
     role: str | None = None
     player_id: str | None = None
 
     @field_validator("champion_id")
     @classmethod
-    def champion_id_must_not_be_blank(cls, value: str) -> str:
+    def champion_id_must_not_be_blank(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         value = value.strip()
         if not value:
             raise ValueError("champion_id must not be blank")
         return value
+
+    @model_validator(mode="after")
+    def only_bans_may_skip_a_champion(self) -> DraftAction:
+        if self.kind == "pick" and self.champion_id is None:
+            raise ValueError("a pick must include a champion_id")
+        return self
 
 
 def _validate_team_sides(team_sides: TeamSideAssignments | None) -> TeamSideAssignments | None:

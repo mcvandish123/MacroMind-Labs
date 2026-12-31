@@ -267,11 +267,7 @@ class ScoutingStatsService:
         ban_confidence = self._confidence(len(complete_games))
         recent_changes = self._recent_changes(complete_games)
 
-        has_partial_data = any(
-            series.status != "available"
-            or any(game.draft_coverage != "complete" for game in series.games)
-            for series in valid_series
-        )
+        has_partial_data = self._has_partial_team_data(team_games, valid_series)
         if not team_games or (not filtered_games and not unsupported_fields[1:]):
             status = "empty"
         elif has_partial_data or unsupported_fields[1:] or len(complete_games) != len(filtered_games):
@@ -372,11 +368,7 @@ class ScoutingStatsService:
             unknown_games=sum(entry.score_before is None for entry in team_games),
         )
 
-        has_partial_data = any(
-            series.status != "available"
-            or any(game.draft_coverage != "complete" for game in series.games)
-            for series in valid_series
-        )
+        has_partial_data = self._has_partial_team_data(team_games, valid_series)
         if not team_games:
             status = "empty"
         elif (
@@ -516,11 +508,7 @@ class ScoutingStatsService:
         elif not team_a_games or not team_b_games:
             status = "empty"
             warnings.append("One or both GRID team identifiers have no matching game history.")
-        elif any(
-            series.status != "available"
-            or any(game.draft_coverage != "complete" for game in series.games)
-            for series in valid_series
-        ):
+        elif self._has_partial_team_data([*team_a_games, *team_b_games], valid_series):
             status = "partial"
         else:
             status = "available"
@@ -570,6 +558,27 @@ class ScoutingStatsService:
             recent_confidence=self._confidence(len(recent_games)),
             context_fallback=context.confidence.sample_size < MINIMUM_CONFIDENCE_SAMPLE,
         )
+
+    @staticmethod
+    def _has_partial_team_data(
+        entries: list[_TeamGame], valid_series: list[ScoutingSeriesData]
+    ) -> bool:
+        games_by_series: dict[str, set[tuple[str, int]]] = defaultdict(set)
+        for entry in entries:
+            games_by_series[entry.series_id].add(
+                (entry.game.game_id, entry.game.session_number)
+            )
+        for series in valid_series:
+            team_game_ids = games_by_series.get(series.series_id)
+            if not team_game_ids:
+                continue
+            if series.status != "available" or any(
+                (game.game_id, game.session_number) in team_game_ids
+                and game.draft_coverage != "complete"
+                for game in series.games
+            ):
+                return True
+        return False
 
     def _matchup_slice(
         self,
