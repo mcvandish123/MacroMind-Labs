@@ -6,7 +6,8 @@ from api.services.grid_database import GridDatabase, GridDatabaseError
 
 logger = logging.getLogger(__name__)
 
-CHAMPIONS_SQL = "select champion_id as id, name from grid.champions order by lower(name), champion_id"
+# The roles field can be absent until the catalog's optional lane data is deployed.
+CHAMPIONS_SQL = "select c.champion_id as id, c.name, to_jsonb(c)->'roles' as roles from grid.champions as c order by lower(c.name), c.champion_id"
 
 
 class ChampionCatalogProvider(Protocol):

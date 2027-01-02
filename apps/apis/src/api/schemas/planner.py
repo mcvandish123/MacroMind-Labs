@@ -1,3 +1,4 @@
+import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -5,11 +6,56 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from api.schemas.series import SeriesCreate
 
 
+def _normalize_catalog_roles(value: object) -> list[str]:
+    if isinstance(value, str):
+        values = re.split(r"[,/|]", value)
+    elif isinstance(value, (list, tuple)):
+        values = value
+    else:
+        return []
+
+    aliases = {
+        "top": "Top",
+        "jungle": "Jungle",
+        "jg": "Jungle",
+        "jungler": "Jungle",
+        "mid": "Mid",
+        "middle": "Mid",
+        "bot": "Bot",
+        "bottom": "Bot",
+        "adc": "Bot",
+        "carry": "Bot",
+        "support": "Support",
+        "sup": "Support",
+        "utility": "Support",
+    }
+    normalized: list[str] = []
+    for role in values:
+        if not isinstance(role, str):
+            continue
+        canonical = aliases.get(role.strip().casefold())
+        if canonical is not None and canonical not in normalized:
+            normalized.append(canonical)
+    return normalized
+
+
 class ChampionCatalogItem(BaseModel):
     id: str
     name: str
     portrait_url: str | None = None
     role: str | None = None
+    roles: list[str] = Field(default_factory=list)
+
+    @field_validator("roles", mode="before")
+    @classmethod
+    def roles_must_be_normalized(cls, value: object) -> list[str]:
+        return _normalize_catalog_roles(value)
+
+    @model_validator(mode="after")
+    def use_legacy_role_when_roles_are_missing(self) -> ChampionCatalogItem:
+        if not self.roles and self.role:
+            self.roles = _normalize_catalog_roles(self.role)
+        return self
 
 
 class ChampionCatalogResponse(BaseModel):
@@ -33,6 +79,7 @@ class DraftAction(BaseModel):
     champion_id: str | None = None
     role: str | None = None
     player_id: str | None = None
+    slot: int | None = Field(default=None, ge=0, le=4, exclude_if=lambda value: value is None)
 
     @field_validator("champion_id")
     @classmethod
@@ -48,6 +95,8 @@ class DraftAction(BaseModel):
     def only_bans_may_skip_a_champion(self) -> DraftAction:
         if self.kind == "pick" and self.champion_id is None:
             raise ValueError("a pick must include a champion_id")
+        if self.kind == "pick" and self.slot is not None:
+            raise ValueError("a pick cannot include a slot")
         return self
 
 

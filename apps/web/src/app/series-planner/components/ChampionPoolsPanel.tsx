@@ -13,7 +13,18 @@ import type {
 } from "@/services/api";
 import { api } from "@/services/api";
 import { ChampionSquare, LaneIcon, type PoolTileState } from "@/features/champion-assets/ChampionArt";
-import { DRAFT_ROLES, getChampionAvailability, getOverflowCount, getPoolWarning, getRolePick } from "../planner-state";
+import {
+  DRAFT_ROLES,
+  getChampionAvailability,
+  getChampionRoles,
+  getOverflowCount,
+  getPoolWarning,
+  getRolePick,
+  hasChampionRoleData,
+  matchesChampionFilter,
+  type DraftRole,
+} from "../planner-state";
+import ChampionRoleFilter from "./ChampionRoleFilter";
 
 export type ChampionPoolContext = { teamId: TeamId; teamName: string; role: string; playerName: string; query: string };
 
@@ -73,13 +84,14 @@ function AvailabilityBadge({ status }: { status: ChampionEntry["availability"] }
 
 function ChampionRow({ entry, expanded = false }: { entry: ChampionEntry; expanded?: boolean }) {
   const { champion, availability } = entry;
+  const roles = getChampionRoles(champion);
   return (
     <li className={`flex min-w-0 items-center gap-2 rounded-md border border-slate-800 bg-[#050d19] ${expanded ? "p-2.5" : "p-2"}`}>
       <ChampionSquare fallbackUrl={champion.portrait_url} name={champion.name} size={expanded ? 44 : 32} state={TILE_STATE[availability]} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[11px] font-semibold text-slate-100">{champion.name}</span>
         <span className="block truncate text-[9px] text-slate-500">
-          ID {champion.id} <span aria-hidden="true">·</span> {champion.role ? `Provider role: ${champion.role}` : "Role unknown"}
+          ID {champion.id} <span aria-hidden="true">·</span> {roles.length ? `Lanes: ${roles.join(" / ")}` : champion.role ? `Provider role: ${champion.role}` : "Role unknown"}
         </span>
       </span>
       <AvailabilityBadge status={availability} />
@@ -271,6 +283,7 @@ export default function ChampionPoolsPanel({
 }: ChampionPoolsPanelProps) {
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState(false);
+  const [laneFilter, setLaneFilter] = useState<DraftRole | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -283,14 +296,8 @@ export default function ChampionPoolsPanel({
     [champions, completedGames, draft, fearless],
   );
   const filteredEntries = useMemo(() => {
-    const searchTerm = query.trim().toLocaleLowerCase();
-    if (!searchTerm) return entries;
-    return entries.filter(
-      ({ champion }) =>
-        champion.name.toLocaleLowerCase().includes(searchTerm) ||
-        champion.id.toLocaleLowerCase().includes(searchTerm),
-    );
-  }, [entries, query]);
+    return entries.filter(({ champion }) => matchesChampionFilter(champion, query, laneFilter));
+  }, [entries, laneFilter, query]);
   const championNames = useMemo(
     () => new Map(champions.map((champion) => [champion.id, champion.name])),
     [champions],
@@ -305,6 +312,7 @@ export default function ChampionPoolsPanel({
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (expanded && !dialog.open) {
+      setLaneFilter(null);
       dialog.showModal();
       searchRef.current?.focus();
     } else if (!expanded && dialog.open) {
@@ -402,6 +410,7 @@ export default function ChampionPoolsPanel({
               type="search"
               value={query}
             />
+            <ChampionRoleFilter available={hasChampionRoleData(champions)} onChange={setLaneFilter} value={laneFilter} />
             <p className="mt-2 text-xs text-slate-400" role="status">
               Statuses recalculate from this draft and completed-game Fearless locks.
             </p>
@@ -422,7 +431,7 @@ export default function ChampionPoolsPanel({
               <p className="rounded-lg border border-dashed border-slate-700 px-4 py-8 text-center text-sm text-slate-400" role="status">No verified champion identities are available; this does not mean the playable pool is empty.</p>
             ) : filteredEntries.length === 0 ? (
               <p className="rounded-lg border border-dashed border-slate-700 px-4 py-8 text-center text-sm text-slate-400" role="status">
-                No observed champion matches that search.
+                {laneFilter ? `No observed ${laneFilter} champions match that search.` : "No observed champion matches that search."}
               </p>
             ) : (
               <ul aria-label="Expanded champion availability list" className="grid gap-2 sm:grid-cols-2">

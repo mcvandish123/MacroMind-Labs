@@ -1,5 +1,6 @@
 import type {
   CompletedGame,
+  ChampionCatalogItem,
   DraftAction,
   DraftBranch,
   DraftState,
@@ -14,6 +15,39 @@ import type {
 export const DRAFT_ROLES = ["Top", "Jungle", "Mid", "Bot", "Support"] as const;
 export type DraftRole = (typeof DRAFT_ROLES)[number];
 
+export function getChampionRoles(champion: Pick<ChampionCatalogItem, "role" | "roles">): DraftRole[] {
+  const roleValues = champion.roles?.length ? champion.roles : [champion.role ?? ""];
+  return roleValues.reduce<DraftRole[]>((roles, value) => {
+    const role = DRAFT_ROLES.find((candidate) => candidate.toLocaleLowerCase() === value.trim().toLocaleLowerCase());
+    if (role && !roles.includes(role)) roles.push(role);
+    return roles;
+  }, []);
+}
+
+export function hasChampionRoleData(champions: ChampionCatalogItem[]): boolean {
+  return champions.some((champion) => getChampionRoles(champion).length > 0);
+}
+
+export function matchesChampionFilter(
+  champion: Pick<ChampionCatalogItem, "id" | "name" | "role" | "roles">,
+  query: string,
+  role: DraftRole | null,
+): boolean {
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  const matchesSearch =
+    champion.name.toLocaleLowerCase().includes(normalizedQuery) ||
+    champion.id.toLocaleLowerCase().includes(normalizedQuery);
+  return matchesSearch && (role === null || getChampionRoles(champion).includes(role));
+}
+
+export function filterChampions(
+  champions: ChampionCatalogItem[],
+  query: string,
+  role: DraftRole | null,
+): ChampionCatalogItem[] {
+  return champions.filter((champion) => matchesChampionFilter(champion, query, role));
+}
+
 export type PlannerSnapshot = {
   draft: DraftState;
   completedGames: CompletedGame[];
@@ -24,6 +58,10 @@ export type ChampionAvailability = "available" | "banned" | "picked" | "fearless
 export const SCENARIO_BRANCHES = ["scenario_a", "scenario_b", "scenario_c"] as const;
 export type ScenarioBranch = (typeof SCENARIO_BRANCHES)[number];
 export type ScenarioSnapshots = Record<ScenarioBranch, PlannerSnapshot | null>;
+export type DraftSlot =
+  | { kind: "pick"; teamId: TeamId; role: DraftRole }
+  | { kind: "ban"; teamId: TeamId; slot: number };
+export type DraftHistory = DraftAction[][];
 
 export function createEmptyDraft(gameNumber: number, branch: DraftBranch = "main"): DraftState {
   return {
@@ -138,6 +176,143 @@ export function getRolePick(draft: DraftState, teamId: TeamId, role: DraftRole):
   return draft.actions.find(
     (action) => action.kind === "pick" && action.team_id === teamId && action.role === role,
   );
+}
+
+export function getTeamBanSlots(draft: DraftState, teamId: TeamId): (DraftAction | undefined)[] {
+  const slots: (DraftAction | undefined)[] = Array(5).fill(undefined);
+  const unpositioned: DraftAction[] = [];
+
+  for (const action of draft.actions) {
+    if (action.kind !== "ban" || action.team_id !== teamId) continue;
+    if (
+      Number.isInteger(action.slot) &&
+      action.slot !== null &&
+      action.slot !== undefined &&
+      action.slot >= 0 &&
+      action.slot < slots.length &&
+      slots[action.slot] === undefined
+    ) {
+      slots[action.slot] = action;
+    } else {
+      unpositioned.push(action);
+    }
+  }
+
+  for (const action of unpositioned) {
+    const openSlot = slots.findIndex((slot) => slot === undefined);
+    if (openSlot === -1) break;
+    slots[openSlot] = action;
+  }
+  return slots;
+}
+
+export function normalizeBanSlots(draft: DraftState): DraftState {
+  const actionSlots = new Map<number, number>();
+
+  for (const teamId of ["team_a", "team_b"] as const) {
+    const usedSlots = new Set<number>();
+    const teamBans = draft.actions.flatMap((action, index) =>
+      action.kind === "ban" && action.team_id === teamId ? [{ action, index }] : [],
+    );
+
+    for (const { action, index } of teamBans) {
+      if (
+        Number.isInteger(action.slot) &&
+        action.slot !== null &&
+        action.slot !== undefined &&
+        action.slot >= 0 &&
+        action.slot < 5 &&
+        !usedSlots.has(action.slot)
+      ) {
+        usedSlots.add(action.slot);
+        actionSlots.set(index, action.slot);
+      }
+    }
+
+    for (const { index } of teamBans) {
+      if (actionSlots.has(index)) continue;
+      const openSlot = [0, 1, 2, 3, 4].find((slot) => !usedSlots.has(slot));
+      if (openSlot === undefined) continue;
+      usedSlots.add(openSlot);
+      actionSlots.set(index, openSlot);
+    }
+  }
+
+  return {
+    ...draft,
+    actions: draft.actions.map((action, index) => {
+      const slot = actionSlots.get(index);
+      return action.kind === "ban" && slot !== undefined ? { ...action, slot } : { ...action };
+    }),
+  };
+}
+
+export function getFirstOpenBanSlot(draft: DraftState, teamId: TeamId): number | null {
+  const openSlot = getTeamBanSlots(draft, teamId).findIndex((action) => action === undefined);
+  return openSlot === -1 ? null : openSlot;
+}
+
+export function findSlotActionIndex(draft: DraftState, target: DraftSlot): number | null {
+  if (target.kind === "pick") {
+    const index = draft.actions.findIndex(
+      (action) =>
+        action.kind === "pick" &&
+        action.team_id === target.teamId &&
+        action.role === target.role,
+    );
+    return index === -1 ? null : index;
+  }
+
+  const action = getTeamBanSlots(draft, target.teamId)[target.slot];
+  if (!action) return null;
+  const index = draft.actions.indexOf(action);
+  return index === -1 ? null : index;
+}
+
+export function removeDraftSlot(draft: DraftState, target: DraftSlot): DraftState {
+  const index = findSlotActionIndex(draft, target);
+  if (index === null) return draft;
+  return { ...draft, actions: draft.actions.filter((_, actionIndex) => actionIndex !== index) };
+}
+
+export function replaceDraftActionAt(
+  draft: DraftState,
+  index: number,
+  action: DraftAction,
+): DraftState {
+  if (index < 0 || index >= draft.actions.length) return draft;
+  return {
+    ...draft,
+    actions: draft.actions.map((existing, actionIndex) =>
+      actionIndex === index ? { ...action } : { ...existing },
+    ),
+  };
+}
+
+export function pushDraftHistory(
+  history: DraftHistory,
+  actions: DraftAction[],
+  limit = 50,
+): DraftHistory {
+  const safeLimit = Math.max(0, Math.trunc(limit));
+  if (safeLimit === 0) return [];
+  return [
+    ...history,
+    actions.map((action) => ({ ...action })),
+  ].slice(-safeLimit);
+}
+
+export function undoDraftActions(
+  actions: DraftAction[],
+  history: DraftHistory,
+): { actions: DraftAction[]; history: DraftHistory } {
+  if (history.length > 0) {
+    return {
+      actions: history[history.length - 1].map((action) => ({ ...action })),
+      history: history.slice(0, -1),
+    };
+  }
+  return { actions: actions.slice(0, -1).map((action) => ({ ...action })), history: [] };
 }
 
 export function getFearlessLockedChampions(completedGames: CompletedGame[]): string[] {
