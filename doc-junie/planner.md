@@ -231,3 +231,56 @@
 - **Result:** 559 backend tests, 62 web tests and `npm run lint` pass. Older saved drafts always have a champion, so they are not affected. Junie did not click through the button in a browser, and no draft with a skipped ban was saved to live Supabase.
 - **Time saved:** Not measured
 - **PR:** Pending (fix/scouting-skipped-bans)
+
+### 2027-01-02 · Junie · Series Planner individual pick and ban editing
+
+- **Tool:** Junie; PowerShell.
+- **Asked:** Let users replace or remove any selected pick or ban without undoing later draft actions, while preserving validation, scenarios, Fearless restrictions, persistence, and locked-game behavior.
+- **Produced:** A Replace/Remove contextual menu on occupied pick and ban slots, fixed ban-slot positions, per-branch change history for Undo, and tests for slot editing and validation.
+- **Changed:** `apps/apis/src/api/schemas/planner.py` and `apps/apis/src/api/services/draft_rules.py` add optional ban slot positions (`0`–`4`), reject slots on picks, and reject duplicate positions per team. `apps/web/src/app/series-planner/planner-state.ts`, `PlannerBoard.tsx`, `components/SlotEditMenu.tsx`, `components/ChampionPicker.tsx`, `apps/web/src/features/champion-assets/ChampionArt.tsx`, and `apps/web/src/services/api.ts` implement fixed-slot editing, replacement through existing validation, independent scenario histories, and focus/slot highlighting. Added coverage in `apps/apis/tests/test_draft_rules.py` and `apps/web/src/app/series-planner/planner-state.test.mjs`.
+- **Result:** All 568 API tests, all 16 planner-state tests, frontend ESLint, and Ruff on the changed API files pass. The production web build compiled but its TypeScript step still fails on the existing empty `planner`, `series/new`, and `stage` route modules. A repository-wide Ruff run also found existing violations outside the changed API files; those files were left untouched.
+- **Database / PR note:** No SQL or Supabase change was made. The optional ban `slot` is stored in the existing planner draft JSONB; note this in the PR description. No direct database access or migration was performed.
+- **Time saved:** Not measured
+- **PR:** Pending.
+
+### 2027-01-02 · Junie · Series Planner champion lane filter
+
+- **Tool:** Junie; PowerShell.
+- **Asked:** Add a lane filter to the champion picker opened when replacing a selected champion.
+- **Produced:** An `All` / Top / Jungle / Mid / Bot / Support filter row in the Planner champion picker, using the existing lane icons and styling. The filter can be combined with the existing champion search.
+- **Changed:** `apps/apis/src/api/schemas/planner.py` normalizes optional `roles` data, aliases, and legacy `role` values; `apps/apis/src/api/services/champion_catalog.py` reads the optional JSON `roles` field without requiring it to exist yet. `apps/web/src/services/api.ts`, `apps/web/src/app/series-planner/planner-state.ts`, `components/ChampionPicker.tsx`, `PlannerBoard.tsx`, and `planner-state.test.mjs` add role types, filtering, UI, and coverage. When no lane data is available, lane buttons are disabled and the full champion list remains usable.
+- **Result:** 8 catalog API tests, 17 planner-state tests, Ruff on changed API files, and `npm run lint` pass. The production bundle compiles, but TypeScript checking still fails on the existing empty `planner`, `series/new`, and `stage` route modules. No browser interaction or live database check was performed.
+- **Database / PR note:** No SQL migration or Supabase change was made. The API safely returns no lane data until the catalog exposes a `roles` field; the database teammate can add it as `text[]` or delimiter-separated text for the filter to become active. Mention this dependency in the PR description.
+- **Time saved:** Not measured
+- **PR:** Pending.
+
+### 2027-01-02 · Junie · Series Planner availability lane filter
+
+- **Tool:** Junie; PowerShell.
+- **Asked:** Add the lane filter to the Champion availability dialog opened from Remaining Pools.
+- **Produced:** The availability dialog now has All / Top / Jungle / Mid / Bot / Support lane filters combined with its existing name/ID search. Availability rows show lane metadata when available, and fall back to the existing provider-role label otherwise.
+- **Changed:** Added the reusable `components/ChampionRoleFilter.tsx` and shared `matchesChampionFilter` in `planner-state.ts`; `ChampionPicker.tsx` now reuses the filter component, and `ChampionPoolsPanel.tsx` uses it only in the expanded dialog. The dialog filter resets on each opening, does not alter sidebar filtering or global availability counts, and is disabled when no lane data is present. Added predicate coverage in `planner-state.test.mjs`.
+- **Result:** All 17 planner-state tests and `npm run lint` pass. The production bundle compiles, but TypeScript checking remains blocked by the existing empty `planner`, `series/new`, and `stage` route modules; no changed-file TypeScript errors remain.
+- **Database / PR note:** No backend, SQL, or Supabase change was made; this reuses the optional catalog roles data documented in the previous lane-filter entry.
+- **Time saved:** Not measured
+- **PR:** Pending.
+
+### 2027-01-02 · Junie · Series Planner update notifications
+
+- **Tool:** Junie; PowerShell.
+- **Asked:** Move Planner update notifications to the top so users can see them more easily.
+- **Produced:** Draft Board success and error feedback now appears in a fixed toast near the top of the viewport, with a dismiss button. Success notifications close after about six seconds; the timer pauses while the toast is hovered or focused, while errors remain until dismissed or replaced.
+- **Changed:** Added `components/DraftFeedbackToast.tsx` and moved the existing `PlannerBoard.tsx` feedback display from beneath the draft to the loaded-series view's top notification layer. Existing feedback messages and their triggers are unchanged; series errors, catalog errors, and static status banners remain in their current positions.
+- **Result:** All 17 planner-state tests, `npm run lint`, and `git diff --check` pass. `npm run build` compiles the production bundle but fails during TypeScript checking on the existing empty `planner`, `series/new`, and `stage` route modules; the changed files produced no reported type errors.
+- **Time saved:** Not measured
+- **PR:** Pending.
+
+### 2027-01-02 · Junie · Series Planner player stats lane trigger
+
+- **Tool:** Junie; PowerShell.
+- **Asked:** Open the player stats popover from the lane icon instead of the full player card, so moving between player cards is less obstructed.
+- **Produced:** The Draft Board lane icon is now the stats popover trigger. The player-card surface remains available for opening the full profile, and champion art keeps its Replace / Remove behavior.
+- **Changed:** `apps/web/src/features/champion-assets/ChampionArt.tsx` makes the lane box an accessible hover, focus, and tap target when player stats are available, with an expanded-state indicator and gold hover/focus treatment. `apps/web/src/app/series-planner/PlannerBoard.tsx` passes the active stats role into each team panel and provides immediate dismissal; `components/PlayerStatsPopover.tsx` now closes on Escape or an outside pointer press while preserving the existing hover bridge into the popover. Static profile cards remain unchanged.
+- **Result:** All 17 planner-state tests and `npm run lint` pass. The production bundle compiles, but TypeScript checking still fails on the existing empty `planner`, `series/new`, and `stage` route modules; no errors were reported in the changed files. No browser click-through was performed.
+- **Time saved:** Not measured
+- **PR:** Pending.

@@ -87,6 +87,7 @@ export type ChampionCatalogItem = {
   name: string;
   portrait_url: string | null;
   role: string | null;
+  roles?: string[];
 };
 
 export type ChampionCatalogResponse = {
@@ -127,6 +128,7 @@ export type DraftAction = {
   champion_id: string | null;
   role?: string | null;
   player_id?: string | null;
+  slot?: number | null;
 };
 
 /** Asks the practice opponent for its next pick or ban. */

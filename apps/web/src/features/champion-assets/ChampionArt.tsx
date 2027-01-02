@@ -112,14 +112,19 @@ function LaneFill({ role }: { role: string }) {
 /**
  * Draft-board player card: player photo, vertical name, picked champion's loading art.
  * Only a picked slot shows the frame with the "PICKED" badge; an open slot uses the blank frame and a pick button.
+ * Player stats are opened from the lane icon so the profile overlay doesn't block adjacent cards.
  */
 export function PlayerCard({
   playerName,
   role,
   championName,
+  slotFocusId,
   igl = false,
+  editing = false,
+  statsOpen = false,
   canPick,
   onPick,
+  onEditChampion,
   onToggleIgl,
   onOpenProfile,
   onPointerFocus,
@@ -128,9 +133,13 @@ export function PlayerCard({
   playerName: string | null;
   role: string;
   championName: string | null;
+  slotFocusId?: string;
   igl?: boolean;
+  editing?: boolean;
+  statsOpen?: boolean;
   canPick: boolean;
   onPick: () => void;
+  onEditChampion?: (trigger: HTMLElement) => void;
   /** Makes this player the team's IGL, or clears it when they already are. */
   onToggleIgl?: () => void;
   onOpenProfile?: (trigger: HTMLElement) => void;
@@ -142,7 +151,9 @@ export function PlayerCard({
   return (
     <article
       aria-label={`${role}: ${playerName ?? "player unknown"}, ${championName ? `picked ${championName}` : "no pick yet"}`}
-      className="relative aspect-[162/278] w-full min-w-0 overflow-hidden"
+      className={`relative aspect-[162/278] w-full min-w-0 overflow-hidden focus-visible:outline-2 focus-visible:outline-[#C8AA6E] ${editing ? "ring-2 ring-inset ring-[#C8AA6E]" : ""}`}
+      data-draft-slot={slotFocusId}
+      tabIndex={slotFocusId ? -1 : undefined}
     >
       {/* Photo and art sit inside the frame's inner edge. */}
       <div className="absolute inset-[5%_6%_4%_6%] overflow-hidden bg-gradient-to-b from-[#121f33] to-[#050b15]">
@@ -163,7 +174,21 @@ export function PlayerCard({
         </p>
         <div className="absolute bottom-[17%] left-[5%] w-[34%]">
           {championName ? (
-            <ChampionLoadingArt name={championName} />
+            onEditChampion && !staticCard ? (
+              <button
+                aria-label={`Edit ${championName} champion slot`}
+                className="relative z-30 block w-full rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8AA6E]"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onEditChampion(event.currentTarget);
+                }}
+                type="button"
+              >
+                <ChampionLoadingArt name={championName} />
+              </button>
+            ) : (
+              <ChampionLoadingArt name={championName} />
+            )
           ) : (
             <span aria-hidden="true" className="block aspect-[308/400] w-full border border-dashed border-slate-500/70 bg-black/40" />
           )}
@@ -189,23 +214,57 @@ export function PlayerCard({
       <button
         aria-label={`Open ${displayName} player profile`}
         className="absolute inset-0 z-10 cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-        onBlur={() => onPointerFocus?.(null)}
         onClick={(event) => onOpenProfile(event.currentTarget)}
-        onFocus={(event) => onPointerFocus?.(event.currentTarget)}
-        onPointerEnter={(event) => onPointerFocus?.(event.currentTarget)}
-        onPointerLeave={() => onPointerFocus?.(null)}
         type="button"
       />
     ) : null}
     {/* Lane box, top right, as in the prototype. */}
-    <span
-      className="pointer-events-none absolute right-[9%] top-[8%] flex aspect-square w-[15%] items-center justify-center border-2 border-amber-300/80 bg-[#050b15]/90"
+    {onPointerFocus && !staticCard ? (
+      <button
+        aria-label={`${role} · ${displayName} stats`}
+        aria-expanded={statsOpen}
+        className={`group absolute right-[9%] top-[8%] z-20 flex aspect-square w-[15%] items-center justify-center border-2 border-amber-300/80 bg-[#050b15]/90 cursor-help after:absolute after:-inset-1.5 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8AA6E] focus-visible:ring-2 focus-visible:ring-[#C8AA6E] ${statsOpen ? "shadow-[0_0_12px_rgba(200,170,110,0.9)]" : "hover:shadow-[0_0_12px_rgba(200,170,110,0.75)]"}`}
+        onBlur={() => {
+          if (statsOpen) onPointerFocus(null);
+        }}
+        onClick={(event) => {
+          const pointerType = event.currentTarget.dataset.statsPointerType;
+          delete event.currentTarget.dataset.statsPointerType;
+          if (pointerType === "mouse" || pointerType === "pen" || !statsOpen) {
+            onPointerFocus(event.currentTarget);
+          } else {
+            onPointerFocus(null);
+          }
+        }}
+        onFocus={(event) => {
+          if (event.currentTarget.matches(":focus-visible")) onPointerFocus(event.currentTarget);
+        }}
+        onPointerDown={(event) => {
+          event.currentTarget.dataset.statsPointerType = event.pointerType;
+        }}
+        onPointerEnter={(event) => {
+          if (event.pointerType !== "touch") onPointerFocus(event.currentTarget);
+        }}
+        onPointerLeave={(event) => {
+          if (event.pointerType !== "touch") onPointerFocus(null);
+        }}
+        title={`${role} · ${displayName} stats`}
+        type="button"
+      >
+        <span className="relative h-[70%] w-[70%]">
+          <LaneFill role={role} />
+        </span>
+      </button>
+    ) : (
+      <span
+        className="pointer-events-none absolute right-[9%] top-[8%] flex aspect-square w-[15%] items-center justify-center border-2 border-amber-300/80 bg-[#050b15]/90"
         title={role}
       >
         <span className="relative h-[70%] w-[70%]">
           <LaneFill role={role} />
         </span>
       </span>
+    )}
       {!staticCard && onToggleIgl && (
         <button
           aria-label={igl ? `Remove ${displayName} as IGL` : `Make ${displayName} the IGL`}

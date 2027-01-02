@@ -11,6 +11,8 @@ import ChampionGridDialog from "./components/ChampionGridDialog";
 import LiveInsightsPanel from "./components/LiveInsightsPanel";
 import PlayerProfileDialog from "./components/PlayerProfileDialog";
 import PlayerStatsPopover from "./components/PlayerStatsPopover";
+import SlotEditMenu from "./components/SlotEditMenu";
+import DraftFeedbackToast, { type PlannerFeedback } from "./components/DraftFeedbackToast";
 import { ChampionSquare, PlayerCard } from "@/features/champion-assets/ChampionArt";
 import {
   createEmptyDraft,
@@ -19,19 +21,28 @@ import {
   createScenarioSnapshotAtBoundary,
   createSeriesConfig,
   DRAFT_ROLES,
+  findSlotActionIndex,
   getRolePick,
-  getTeamBans,
+  getTeamBanSlots,
   getTeamBanCount,
   getTeamPickCount,
   getFearlessLockedChampions,
   getChampionAvailability,
+  getFirstOpenBanSlot,
   getOverflowCount,
   isCurrentDraftActionResponse,
   matchGridTeam,
+  normalizeBanSlots,
+  pushDraftHistory,
+  removeDraftSlot,
+  replaceDraftActionAt,
   restoreIglRoles,
   restorePlannerSnapshot,
   SCENARIO_BRANCHES,
+  undoDraftActions,
+  type DraftHistory,
   type DraftRole,
+  type DraftSlot,
   type ScenarioBranch,
   type ScenarioSnapshots,
 } from "./planner-state";
@@ -63,8 +74,14 @@ type CatalogView = {
 };
 
 type SelectionTarget =
-  | { kind: "pick"; teamId: TeamId; role: DraftRole }
-  | { kind: "ban"; teamId: TeamId };
+  | { kind: "pick"; teamId: TeamId; role: DraftRole; mode: "add" | "replace" }
+  | { kind: "ban"; teamId: TeamId; slot: number; mode: "add" | "replace" };
+
+type SlotEditMenuState = {
+  target: DraftSlot;
+  action: DraftAction;
+  anchor: HTMLElement;
+};
 
 type PlannerModalState =
   | { kind: "profile"; teamId: TeamId; role: DraftRole }
@@ -97,11 +114,14 @@ function TeamDraftPanel({
   fearless,
   players,
   iglRole,
+  statsRole,
   onToggleIgl,
   canChooseChampions,
   actionPending,
+  editingSlot,
   onPick,
   onBan,
+  onEditSlot,
   onPlayerFocus,
   onPlayerProfile,
   onFearlessOverflow,
@@ -114,18 +134,22 @@ function TeamDraftPanel({
   fearless: boolean;
   players: TeamPools | null;
   iglRole: DraftRole | null;
+  statsRole: DraftRole | null;
   onToggleIgl: (teamId: TeamId, role: DraftRole) => void;
   canChooseChampions: boolean;
   actionPending: boolean;
+  editingSlot: DraftSlot | null;
   onPick: (teamId: TeamId, role: DraftRole) => void;
-  onBan: (teamId: TeamId) => void;
+  onBan: (teamId: TeamId, slot: number) => void;
+  onEditSlot: (target: DraftSlot, action: DraftAction, trigger: HTMLElement) => void;
   onPlayerFocus: (teamId: TeamId, role: DraftRole, anchor: HTMLElement | null) => void;
   onPlayerProfile: (teamId: TeamId, role: DraftRole, trigger: HTMLElement) => void;
   onFearlessOverflow: (teamId: TeamId, trigger: HTMLElement) => void;
 }) {
-  const bans = getTeamBans(draft, teamId);
+  const banSlots = getTeamBanSlots(draft, teamId);
   const picks = getTeamPickCount(draft, teamId);
-  const bansRemaining = 5 - bans.length;
+  const bansRemaining = 5 - getTeamBanCount(draft, teamId);
+  const firstOpenBanSlot = getFirstOpenBanSlot(draft, teamId);
   const side = draft.team_sides?.[teamId];
   const nameOf = (championId: string) => championNames.get(championId) ?? championId;
   const fearlessLocks = fearless ? getFearlessLockedChampions(completedGames) : [];
@@ -154,30 +178,47 @@ function TeamDraftPanel({
             <span aria-hidden="true" className="text-rose-400">⊘</span> Bans
           </span>
           <ol aria-label={`${teamName} bans`} className="flex gap-1">
-            {Array.from({ length: 5 }, (_, index) => {
-              const ban = bans[index];
+            {banSlots.map((ban, index) => {
+              const isEditing = editingSlot?.kind === "ban" && editingSlot.teamId === teamId && editingSlot.slot === index;
               return (
-                <li key={ban?.champion_id ?? `empty-${index}`}>
-                  {ban?.champion_id ? (
-                    <ChampionSquare fallbackUrl={null} name={nameOf(ban.champion_id)} size={40} state="banned" />
-                  ) : ban ? (
-                    <span
-                      aria-label={`${teamName} skipped this ban`}
-                      className="flex h-[35px] w-10 items-center justify-center rounded-[3px] border border-dashed border-rose-400/40 text-[8px] uppercase tracking-wide text-rose-200/70"
-                      title="No ban"
+                <li
+                  className="focus-visible:outline-2 focus-visible:outline-[#C8AA6E]"
+                  data-draft-slot={`ban:${teamId}:${index}`}
+                  key={`ban-slot-${index}`}
+                  tabIndex={-1}
+                >
+                  {ban ? (
+                    <button
+                      aria-haspopup="menu"
+                      aria-label={`${ban.champion_id ? nameOf(ban.champion_id) : "Skipped"} ban in ${teamName} slot ${index + 1}; edit champion`}
+                      className={`flex h-[35px] w-10 items-center justify-center rounded-[3px] transition focus-visible:outline-2 focus-visible:outline-[#C8AA6E] ${isEditing ? "ring-2 ring-[#C8AA6E]" : ""}`}
+                      disabled={actionPending}
+                      onClick={(event) => onEditSlot(
+                        { kind: "ban", teamId, slot: index },
+                        ban,
+                        event.currentTarget,
+                      )}
+                      title={ban.champion_id ? `${nameOf(ban.champion_id)} · edit ban` : "Skipped ban · edit"}
+                      type="button"
                     >
-                      None
-                    </span>
+                      {ban.champion_id ? (
+                        <ChampionSquare fallbackUrl={null} name={nameOf(ban.champion_id)} size={40} state="banned" />
+                      ) : (
+                        <span className="flex h-[35px] w-10 items-center justify-center rounded-[3px] border border-dashed border-rose-400/40 text-[8px] uppercase tracking-wide text-rose-200/70">
+                          None
+                        </span>
+                      )}
+                    </button>
                   ) : (
                     <button
                       aria-label={`Add a ban for ${teamName}`}
                       className="flex h-[35px] w-10 items-center justify-center rounded-[3px] border border-dashed border-rose-400/40 text-sm text-rose-200/70 transition hover:border-rose-300 hover:bg-rose-950/40 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-teal-300"
-                      disabled={!canChooseChampions || actionPending || bansRemaining === 0 || index !== bans.length}
-                      onClick={() => onBan(teamId)}
-                      title={index === bans.length ? "Add ban" : "Empty ban slot"}
+                      disabled={!canChooseChampions || actionPending || bansRemaining === 0 || index !== firstOpenBanSlot}
+                      onClick={() => onBan(teamId, index)}
+                      title={index === firstOpenBanSlot ? "Add ban" : "Empty ban slot"}
                       type="button"
                     >
-                      {index === bans.length ? "+" : ""}
+                      {index === firstOpenBanSlot ? "+" : ""}
                     </button>
                   )}
                 </li>
@@ -195,9 +236,15 @@ function TeamDraftPanel({
             <PlayerCard
               canPick={canChooseChampions && !actionPending}
               championName={pick?.champion_id ? nameOf(pick.champion_id) : null}
+              editing={editingSlot?.kind === "pick" && editingSlot.teamId === teamId && editingSlot.role === role}
               igl={iglRole === role}
+              statsOpen={statsRole === role}
               key={role}
+              slotFocusId={`pick:${teamId}:${role}`}
               onPick={() => onPick(teamId, role)}
+              onEditChampion={pick && !actionPending
+                ? (trigger) => onEditSlot({ kind: "pick", teamId, role }, pick, trigger)
+                : undefined}
               onToggleIgl={() => onToggleIgl(teamId, role)}
               onOpenProfile={player ? (trigger) => onPlayerProfile(teamId, role, trigger) : undefined}
               onPointerFocus={player ? (anchor) => onPlayerFocus(teamId, role, anchor) : undefined}
@@ -264,9 +311,16 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
   const [seriesFinished, setSeriesFinished] = useState(false);
   const [catalog, setCatalog] = useState<CatalogView>({ response: null, loading: true, error: null });
   const [selectionTarget, setSelectionTarget] = useState<SelectionTarget | null>(null);
+  const [slotEditMenu, setSlotEditMenu] = useState<SlotEditMenuState | null>(null);
+  const [draftHistories, setDraftHistories] = useState<Record<DraftBranch, DraftHistory>>({
+    main: [],
+    scenario_a: [],
+    scenario_b: [],
+    scenario_c: [],
+  });
   const [actionPending, setActionPending] = useState(false);
   const [completionPending, setCompletionPending] = useState(false);
-  const [feedback, setFeedback] = useState<{ kind: "success" | "error"; message: string } | null>(null);
+  const [feedback, setFeedback] = useState<PlannerFeedback | null>(null);
   const [teamPools, setTeamPools] = useState<Record<TeamId, TeamPools | null>>({ team_a: null, team_b: null });
   const [gridTeams, setGridTeams] = useState<GridTeam[] | null>(null);
   const [gridTeamsError, setGridTeamsError] = useState(false);
@@ -283,23 +337,32 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
   const [activeModal, setActiveModal] = useState<PlannerModalState | null>(null);
   const modalTriggerRef = useRef<HTMLElement | null>(null);
   const hoverHideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dismissFeedback = useCallback(() => setFeedback(null), []);
   const toggleIgl = useCallback((teamId: TeamId, role: DraftRole) => {
     setIglRoles((previous) => ({ ...previous, [teamId]: previous[teamId] === role ? null : role }));
   }, []);
   const handlePlayerFocus = useCallback((teamId: TeamId, role: DraftRole, anchor: HTMLElement | null) => {
     if (hoverHideTimer.current) clearTimeout(hoverHideTimer.current);
+    hoverHideTimer.current = null;
     if (anchor) {
       setHoveredPlayer({ teamId, role, anchor });
     } else {
-      hoverHideTimer.current = setTimeout(() => setHoveredPlayer(null), 140);
+      hoverHideTimer.current = setTimeout(() => {
+        setHoveredPlayer(null);
+        hoverHideTimer.current = null;
+      }, 140);
     }
   }, []);
-  const openPlayerProfile = useCallback((teamId: TeamId, role: DraftRole, trigger: HTMLElement) => {
+  const dismissPlayerStats = useCallback(() => {
     if (hoverHideTimer.current) clearTimeout(hoverHideTimer.current);
+    hoverHideTimer.current = null;
     setHoveredPlayer(null);
+  }, []);
+  const openPlayerProfile = useCallback((teamId: TeamId, role: DraftRole, trigger: HTMLElement) => {
+    dismissPlayerStats();
     modalTriggerRef.current = trigger;
     setActiveModal({ kind: "profile", teamId, role });
-  }, []);
+  }, [dismissPlayerStats]);
   const openFearlessModal = useCallback((teamId: TeamId, trigger: HTMLElement) => {
     modalTriggerRef.current = trigger;
     setHoveredPlayer(null);
@@ -371,6 +434,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
       setActiveBranch(branch);
       setDraft(nextDraft);
       setSelectionTarget(null);
+      setSlotEditMenu(null);
       setActionPending(false);
       setCompletionPending(false);
       setFeedback(null);
@@ -396,6 +460,13 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
     setActiveBranch("scenario_a");
     setDraft(firstScenario.draft);
     setSelectionTarget(null);
+    setSlotEditMenu(null);
+    setDraftHistories((previous) => ({
+      ...previous,
+      scenario_a: [],
+      scenario_b: [],
+      scenario_c: [],
+    }));
     setActionPending(false);
     setCompletionPending(false);
     setFeedback({
@@ -439,6 +510,8 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
       setActiveModal(null);
       setHoveredPlayer(null);
       setSelectionTarget(null);
+      setSlotEditMenu(null);
+      setDraftHistories({ main: [], scenario_a: [], scenario_b: [], scenario_c: [] });
       setActiveBranch("main");
       setScenarioSnapshots(createEmptyScenarioSnapshots());
       setForkBoundarySelection(null);
@@ -565,6 +638,14 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
     (teamId) => getTeamPickCount(draft, teamId) === 5 && getTeamBanCount(draft, teamId) === 5,
   );
   const activeSeriesId = series?.id ?? null;
+  const activeBranchScore = activeBranch === "main" ? score : scenarioSnapshots[activeBranch]?.score ?? score;
+  const draftLocked = activeBranch === "main"
+    ? seriesFinished
+    : activeBranchScore.team_a >= winsNeeded || activeBranchScore.team_b >= winsNeeded;
+  const activeDraftHistory = draftHistories[activeBranch];
+  const editingSlot: DraftSlot | null = selectionTarget?.mode === "replace"
+    ? selectionTarget
+    : slotEditMenu?.target ?? null;
 
   useEffect(() => {
     if (!series || !gridTeams) return;
@@ -621,26 +702,91 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
   }
 
   function startPick(teamId: TeamId, role: DraftRole) {
-    setSelectionTarget({ kind: "pick", teamId, role });
+    setSlotEditMenu(null);
+    setSelectionTarget({ kind: "pick", teamId, role, mode: "add" });
   }
 
-  function startBan(teamId: TeamId) {
-    setSelectionTarget({ kind: "ban", teamId });
+  function startBan(teamId: TeamId, slot: number) {
+    setSlotEditMenu(null);
+    setSelectionTarget({ kind: "ban", teamId, slot, mode: "add" });
+  }
+
+  function recordDraftHistory(branch: DraftBranch, actions: DraftAction[]) {
+    setDraftHistories((previous) => ({
+      ...previous,
+      [branch]: pushDraftHistory(previous[branch], actions),
+    }));
+  }
+
+  function openSlotEditMenu(target: DraftSlot, action: DraftAction, anchor: HTMLElement) {
+    if (draftLocked || actionPending || completionPending) return;
+    setSelectionTarget(null);
+    setSlotEditMenu({ target, action, anchor });
+  }
+
+  function beginSlotReplacement() {
+    if (!slotEditMenu) return;
+    modalTriggerRef.current = slotEditMenu.anchor;
+    setSelectionTarget({ ...slotEditMenu.target, mode: "replace" });
+    setSlotEditMenu(null);
+  }
+
+  function removeSelectedSlot() {
+    if (!slotEditMenu || !series || draftLocked || actionPending || completionPending) return;
+    const { target, action } = slotEditMenu;
+    const currentDraft = draftRef.current;
+    const normalizedDraft = normalizeBanSlots(currentDraft);
+    const updatedDraft = removeDraftSlot(normalizedDraft, target);
+    if (updatedDraft === normalizedDraft) {
+      setSlotEditMenu(null);
+      return;
+    }
+    recordDraftHistory(currentDraft.branch, currentDraft.actions);
+    commitDraft(updatedDraft);
+    setSlotEditMenu(null);
+    const focusSelector = target.kind === "pick"
+      ? `[data-draft-slot="pick:${target.teamId}:${target.role}"]`
+      : `[data-draft-slot="ban:${target.teamId}:${target.slot}"]`;
+    window.requestAnimationFrame(() => document.querySelector<HTMLElement>(focusSelector)?.focus());
+    setFeedback({
+      kind: "success",
+      message: `${action.champion_id ? championNames.get(action.champion_id) ?? action.champion_id : "Skipped ban"} removed from ${target.kind === "pick" ? `${target.role} pick` : "ban"} for ${getTeamName(series, target.teamId)}.`,
+    });
   }
 
   async function validateAndApply(champion: ChampionCatalogItem | null) {
-    if (!series || !selectionTarget || (champion === null && selectionTarget.kind !== "ban")) return;
-    const baseDraft = draftRef.current;
+    if (!series || !selectionTarget || (champion === null && selectionTarget.kind !== "ban") || draftLocked || actionPending || completionPending) return;
+    const currentDraft = draftRef.current;
+    const baseDraft = normalizeBanSlots(currentDraft);
     const validationHistory =
       activeBranch === "main" ? completedGames : scenarioSnapshots[activeBranch]?.completedGames ?? [];
     const revisionAtStart = draftRevision.current;
     const requestId = ++actionRequestId.current;
     const target = selectionTarget;
+    let replacedIndex: number | null = null;
+    let validationDraft = baseDraft;
+    if (target.mode === "replace") {
+      replacedIndex = findSlotActionIndex(baseDraft, target);
+      if (replacedIndex === null) {
+        setSelectionTarget(null);
+        return;
+      }
+      validationDraft = {
+        ...baseDraft,
+        actions: baseDraft.actions.filter((_, index) => index !== replacedIndex),
+      };
+    }
     const action: DraftAction = {
       kind: target.kind,
       team_id: target.teamId,
       champion_id: champion?.id ?? null,
-      ...(target.kind === "pick" ? { role: target.role } : {}),
+      ...(target.kind === "pick"
+        ? {
+            role: target.role,
+            player_id: replacedIndex === null ? undefined : baseDraft.actions[replacedIndex]?.player_id,
+          }
+        : {}),
+      ...(target.kind === "ban" ? { slot: target.slot } : {}),
     };
 
     setActionPending(true);
@@ -649,7 +795,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
       const result = await api.validatePlannerAction({
         series: createSeriesConfig(series),
         completed_games: validationHistory,
-        draft: baseDraft,
+        draft: validationDraft,
         action,
       });
       if (!isCurrentDraftActionResponse(requestId, actionRequestId.current, revisionAtStart, draftRevision.current)) return;
@@ -659,13 +805,27 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
         return;
       }
 
-      commitDraft(result.draft);
+      const acceptedAction = result.draft.actions[result.draft.actions.length - 1];
+      if (replacedIndex !== null && !acceptedAction) {
+        setFeedback({ kind: "error", message: "Champion replacement returned no validated action." });
+        return;
+      }
+      const nextDraft = replacedIndex !== null && acceptedAction
+        ? replaceDraftActionAt(baseDraft, replacedIndex, acceptedAction)
+        : result.draft;
+      recordDraftHistory(currentDraft.branch, currentDraft.actions);
+      commitDraft(nextDraft);
       setSelectionTarget(null);
+      setSlotEditMenu(null);
       setFeedback({
         kind: "success",
-        message: champion
-          ? `${champion.name} ${target.kind === "pick" ? "picked" : "banned"} for ${getTeamName(series, target.teamId)}.`
-          : `No ban recorded for ${getTeamName(series, target.teamId)}.`,
+        message: target.mode === "replace"
+          ? champion
+            ? `${champion.name} replaced the ${target.kind === "pick" ? "pick" : "ban"} for ${getTeamName(series, target.teamId)}.`
+            : `The ban was cleared for ${getTeamName(series, target.teamId)}.`
+          : champion
+            ? `${champion.name} ${target.kind === "pick" ? "picked" : "banned"} for ${getTeamName(series, target.teamId)}.`
+            : `No ban recorded for ${getTeamName(series, target.teamId)}.`,
       });
     } catch (error) {
       if (requestId === actionRequestId.current) {
@@ -704,6 +864,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
       setCompletedGames((previous) => [...previous, result.completed_game]);
       setScore(result.score);
       setSeriesFinished(result.series_finished);
+      setDraftHistories((previous) => ({ ...previous, main: [] }));
       if (!result.series_finished && result.next_game_number !== null) {
         commitDraft(createEmptyDraft(result.next_game_number));
       } else {
@@ -727,10 +888,22 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
     }
   }
 
+  const replacementIndex = selectionTarget?.mode === "replace"
+    ? findSlotActionIndex(draft, selectionTarget)
+    : null;
+  const replacementAction = replacementIndex === null ? null : draft.actions[replacementIndex];
+  const pickerSelectedId = selectionTarget?.mode === "replace" ? replacementAction?.champion_id ?? null : null;
+  const pickerTeamName = selectionTarget
+    ? selectionTarget.teamId === "team_a" ? teamAName : teamBName
+    : "";
   const pickerTitle = selectionTarget
-    ? selectionTarget.kind === "pick"
-      ? `Pick for ${selectionTarget.role}`
-      : `Ban for ${selectionTarget.teamId === "team_a" ? teamAName : teamBName}`
+    ? selectionTarget.mode === "replace"
+      ? replacementAction?.champion_id
+        ? `Replace ${championNames.get(replacementAction.champion_id) ?? replacementAction.champion_id}`
+        : `Replace ban for ${pickerTeamName}`
+      : selectionTarget.kind === "pick"
+        ? `Pick for ${selectionTarget.role}`
+        : `Ban for ${pickerTeamName}`
     : "Select a champion";
   const teamNames = { team_a: teamAName, team_b: teamBName };
   const profileModal = activeModal?.kind === "profile" ? activeModal : null;
@@ -835,6 +1008,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
           </section>
         ) : (
           <>
+            <DraftFeedbackToast feedback={feedback} onDismiss={dismissFeedback} />
             {catalog.error ? (
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-400/40 bg-rose-950/30 px-4 py-3">
                 <p aria-live="polite" className="text-xs text-rose-200" role="alert">
@@ -985,10 +1159,12 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                       <p className="text-[10px] text-[#A09B8C]">{draft.team_sides?.team_a ?? "Side not assigned"} side · {draft.actions.filter((action) => action.kind === "pick").length} picks / {draft.actions.filter((action) => action.kind === "ban").length} bans complete</p>
                       <button
                         className="rounded border border-slate-600 px-2 py-1 text-[9px] font-semibold uppercase tracking-wider text-slate-300 transition hover:border-rose-300 hover:text-rose-100 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-teal-300"
-                        disabled={draft.actions.length === 0 || actionPending || completionPending || (activeBranch === "main" && seriesFinished)}
+                        disabled={(draft.actions.length === 0 && activeDraftHistory.length === 0) || actionPending || completionPending || draftLocked}
                         onClick={() => {
-                          commitDraft({ ...draftRef.current, actions: draftRef.current.actions.slice(0, -1) });
-                          setFeedback({ kind: "success", message: `Last ${activeBranch === "main" ? "main draft" : "scenario"} action undone.` });
+                          const undone = undoDraftActions(draftRef.current.actions, activeDraftHistory);
+                          setDraftHistories((previous) => ({ ...previous, [activeBranch]: undone.history }));
+                          commitDraft({ ...draftRef.current, actions: undone.actions });
+                          setFeedback({ kind: "success", message: activeDraftHistory.length > 0 ? "Last draft change undone." : `Last ${activeBranch === "main" ? "main draft" : "scenario"} action undone.` });
                         }}
                         type="button"
                       >
@@ -1078,13 +1254,15 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
 
                 <div className="space-y-5">
                   <TeamDraftPanel
-                    actionPending={actionPending || completionPending || (activeBranch === "main" && seriesFinished)}
+                    actionPending={actionPending || completionPending || draftLocked}
                     canChooseChampions={canChooseChampions && Boolean(series)}
                     championNames={championNames}
                     completedGames={activeCompletedGames}
                     draft={draft}
+                    editingSlot={editingSlot}
                     fearless={series.fearless}
                     onBan={startBan}
+                    onEditSlot={openSlotEditMenu}
                     onFearlessOverflow={openFearlessModal}
                     onPick={startPick}
                     onPlayerFocus={handlePlayerFocus}
@@ -1092,6 +1270,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                     iglRole={iglRoles.team_a}
                     onToggleIgl={toggleIgl}
                     players={teamPools.team_a}
+                    statsRole={hoveredPlayer?.teamId === "team_a" ? hoveredPlayer.role : null}
                     teamId="team_a"
                     teamName={teamAName}
                   />
@@ -1112,13 +1291,15 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                     <span aria-hidden="true" className="h-px flex-1 bg-slate-700" />
                   </div>
                   <TeamDraftPanel
-                    actionPending={actionPending || completionPending || (activeBranch === "main" && seriesFinished)}
+                    actionPending={actionPending || completionPending || draftLocked}
                     canChooseChampions={canChooseChampions && Boolean(series)}
                     championNames={championNames}
                     completedGames={activeCompletedGames}
                     draft={draft}
+                    editingSlot={editingSlot}
                     fearless={series.fearless}
                     onBan={startBan}
+                    onEditSlot={openSlotEditMenu}
                     onFearlessOverflow={openFearlessModal}
                     onPick={startPick}
                     onPlayerFocus={handlePlayerFocus}
@@ -1126,6 +1307,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                     iglRole={iglRoles.team_b}
                     onToggleIgl={toggleIgl}
                     players={teamPools.team_b}
+                    statsRole={hoveredPlayer?.teamId === "team_b" ? hoveredPlayer.role : null}
                     teamId="team_b"
                     teamName={teamBName}
                   />
@@ -1134,20 +1316,6 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
                 {!canChooseChampions ? (
                   <p className="mt-4 rounded border border-amber-300/30 bg-amber-950/20 px-3 py-2 text-xs text-amber-100" role="status">
                     Draft actions are unavailable until the GRID provider returns verified champion IDs. No placeholder identities are selectable.
-                  </p>
-                ) : null}
-
-                {feedback ? (
-                  <p
-                    aria-live="polite"
-                    className={`mt-4 rounded border px-3 py-2 text-sm ${
-                      feedback.kind === "success"
-                        ? "border-teal-300/40 bg-teal-950/30 text-teal-100"
-                        : "border-rose-400/40 bg-rose-950/30 text-rose-100"
-                    }`}
-                    role={feedback.kind === "error" ? "alert" : "status"}
-                  >
-                    {feedback.message}
                   </p>
                 ) : null}
 
@@ -1184,7 +1352,7 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
       <ChampionPicker
         key={
           selectionTarget
-            ? `${selectionTarget.kind}-${selectionTarget.teamId}-${selectionTarget.kind === "pick" ? selectionTarget.role : "ban"}`
+            ? `${selectionTarget.mode}-${selectionTarget.kind}-${selectionTarget.teamId}-${selectionTarget.kind === "pick" ? selectionTarget.role : selectionTarget.slot}`
             : "closed"
         }
         champions={champions}
@@ -1194,11 +1362,27 @@ export default function PlannerBoard({ initialSeriesId }: PlannerBoardProps) {
         onSelect={(champion) => void validateAndApply(champion)}
         onSkip={selectionTarget?.kind === "ban" ? () => void validateAndApply(null) : undefined}
         open={selectionTarget !== null}
+        returnFocusRef={modalTriggerRef}
+        selectedId={pickerSelectedId}
+        showRoleFilter
         title={pickerTitle}
       />
+      {slotEditMenu ? (
+        <SlotEditMenu
+          anchor={slotEditMenu.anchor}
+          canReplace={canChooseChampions && !draftLocked && !actionPending && !completionPending}
+          championName={slotEditMenu.action.champion_id
+            ? championNames.get(slotEditMenu.action.champion_id) ?? slotEditMenu.action.champion_id
+            : "Skipped ban"}
+          onClose={() => setSlotEditMenu(null)}
+          onRemove={removeSelectedSlot}
+          onReplace={beginSlotReplacement}
+        />
+      ) : null}
       {hoveredPlayer && hoveredPlayerData && !activeModal ? (
         <PlayerStatsPopover
           anchor={hoveredPlayer.anchor}
+          onDismiss={dismissPlayerStats}
           onOpenProfile={() => openPlayerProfile(hoveredPlayer.teamId, hoveredPlayer.role, hoveredPlayer.anchor)}
           onPointerEnter={() => handlePlayerFocus(hoveredPlayer.teamId, hoveredPlayer.role, hoveredPlayer.anchor)}
           onPointerLeave={() => handlePlayerFocus(hoveredPlayer.teamId, hoveredPlayer.role, null)}

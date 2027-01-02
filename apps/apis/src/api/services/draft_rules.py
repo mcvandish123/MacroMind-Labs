@@ -155,11 +155,16 @@ def _validate_actions(
     bans: set[str] = set()
     pick_counts: dict[TeamId, int] = {"team_a": 0, "team_b": 0}
     ban_counts: dict[TeamId, int] = {"team_a": 0, "team_b": 0}
+    ban_slots: dict[TeamId, set[int]] = {"team_a": set(), "team_b": set()}
 
     for action in actions:
         if action.kind == "ban":
             if ban_counts[action.team_id] >= BANS_PER_TEAM:
                 raise DraftRuleError("ban_limit_reached", "A team cannot have more than five bans.")
+            if action.slot is not None:
+                if action.slot in ban_slots[action.team_id]:
+                    raise DraftRuleError("invalid_draft", "A team cannot use a ban slot more than once.")
+                ban_slots[action.team_id].add(action.slot)
             if action.champion_id is not None:
                 if action.champion_id in bans:
                     raise DraftRuleError("duplicate_ban", "A champion cannot be banned more than once.")

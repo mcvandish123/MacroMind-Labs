@@ -29,6 +29,7 @@ export default function PlayerStatsPopover({
   role,
   onPointerEnter,
   onPointerLeave,
+  onDismiss,
   onOpenProfile,
 }: {
   anchor: HTMLElement;
@@ -37,12 +38,35 @@ export default function PlayerStatsPopover({
   role: string;
   onPointerEnter: () => void;
   onPointerLeave: () => void;
+  onDismiss?: () => void;
   onOpenProfile: (trigger: HTMLElement) => void;
 }) {
   const popoverRef = useRef<HTMLElement>(null);
   const [position, setPosition] = useState<PopoverPosition>({ left: 12, top: 12 });
   const observedWinRate = getObservedWinRate(player);
   const topChampions = [...player.champions].sort((a, b) => b.games - a.games).slice(0, 3);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onDismiss?.();
+      }
+    };
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (popoverRef.current?.contains(target) || anchor.contains(target)) return;
+      onDismiss?.();
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("pointerdown", handlePointerDown);
+    };
+  }, [anchor, onDismiss]);
 
   useEffect(() => {
     const updatePosition = () => {

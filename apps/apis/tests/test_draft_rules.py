@@ -1,9 +1,6 @@
 from typing import Literal
 
 import pytest
-from fastapi.testclient import TestClient
-from pydantic import ValidationError
-
 from api.main import app
 from api.schemas.planner import (
     ActionValidationAccepted,
@@ -19,6 +16,8 @@ from api.schemas.planner import (
 )
 from api.schemas.series import SeriesCreate
 from api.services.draft_rules import complete_game, validate_action
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 
 def make_series(best_of: Literal[3, 5] = 3, fearless: bool = True) -> SeriesCreate:
@@ -195,6 +194,116 @@ def test_pick_without_champion_is_rejected() -> None:
 def test_blank_champion_id_is_rejected_even_for_a_ban() -> None:
     with pytest.raises(ValidationError):
         DraftAction(kind="ban", team_id="team_a", champion_id=" ")
+
+
+def test_pick_cannot_include_a_slot() -> None:
+    with pytest.raises(ValidationError):
+        DraftAction(kind="pick", team_id="team_a", champion_id="picked", slot=0)
+
+
+def test_ban_slot_is_limited_to_five_positions() -> None:
+    with pytest.raises(ValidationError):
+        DraftAction(kind="ban", team_id="team_a", champion_id="banned", slot=5)
+
+
+def test_unpositioned_bans_omit_slot_from_json() -> None:
+    assert "slot" not in DraftAction(
+        kind="ban", team_id="team_a", champion_id="legacy-ban"
+    ).model_dump_json()
+
+
+def test_positioned_ban_slot_round_trips() -> None:
+    action = DraftAction(kind="ban", team_id="team_a", champion_id="positioned-ban", slot=3)
+
+    assert DraftAction.model_validate_json(action.model_dump_json()) == action
+
+
+def test_duplicate_ban_slots_are_rejected_for_the_same_team() -> None:
+    result = validate_action(
+        ActionValidationRequest(
+            series=make_series(),
+            draft=DraftState(
+                game_number=1,
+                actions=[DraftAction(kind="ban", team_id="team_a", slot=2)],
+            ),
+            action=DraftAction(kind="ban", team_id="team_a", champion_id="next-ban", slot=2),
+        )
+    )
+
+    assert isinstance(result, ActionValidationRejected)
+    assert result.rejection.code == "invalid_draft"
+
+
+def test_different_teams_may_use_the_same_ban_slot() -> None:
+    result = validate_action(
+        ActionValidationRequest(
+            series=make_series(),
+            draft=DraftState(
+                game_number=1,
+                actions=[DraftAction(kind="ban", team_id="team_a", slot=2)],
+            ),
+            action=DraftAction(kind="ban", team_id="team_b", champion_id="other-ban", slot=2),
+        )
+    )
+
+    assert isinstance(result, ActionValidationAccepted)
+    assert result.draft.actions[-1].slot == 2
+
+
+def test_replacement_is_validated_against_the_draft_without_the_slot() -> None:
+    existing = DraftAction(kind="pick", team_id="team_a", champion_id="original")
+    unaffected = DraftAction(kind="pick", team_id="team_b", champion_id="unaffected")
+    replacement = DraftAction(kind="pick", team_id="team_a", champion_id="replacement")
+    original_actions = [unaffected, existing]
+    actions_without_slot = [action for action in original_actions if action is not existing]
+
+    result = validate_action(
+        ActionValidationRequest(
+            series=make_series(),
+            draft=DraftState(game_number=1, actions=actions_without_slot),
+            action=replacement,
+        )
+    )
+
+    assert isinstance(result, ActionValidationAccepted)
+    assert result.draft.actions == [unaffected, replacement]
+    assert existing not in actions_without_slot
+    assert existing not in result.draft.actions
+
+
+def test_replacement_rejects_a_duplicate_champion_in_another_slot() -> None:
+    result = validate_action(
+        ActionValidationRequest(
+            series=make_series(),
+            draft=DraftState(
+                game_number=1,
+                actions=[DraftAction(kind="pick", team_id="team_b", champion_id="already-picked")],
+            ),
+            action=DraftAction(kind="pick", team_id="team_a", champion_id="already-picked"),
+        )
+    )
+
+    assert isinstance(result, ActionValidationRejected)
+    assert result.rejection.code == "champion_picked"
+
+
+def test_replacement_rejects_a_fearless_locked_champion() -> None:
+    previous_game = make_completed_game(1)
+    locked_champion = next(
+        action.champion_id for action in previous_game.actions if action.kind == "pick"
+    )
+
+    result = validate_action(
+        ActionValidationRequest(
+            series=make_series(fearless=True),
+            completed_games=[previous_game],
+            draft=DraftState(game_number=2, actions=[]),
+            action=DraftAction(kind="pick", team_id="team_a", champion_id=locked_champion),
+        )
+    )
+
+    assert isinstance(result, ActionValidationRejected)
+    assert result.rejection.code == "fearless_locked"
 
 
 def test_duplicate_completion_is_rejected_by_game_number() -> None:

@@ -1,10 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type RefObject } from "react";
 
 import { ChampionSquare } from "@/features/champion-assets/ChampionArt";
 import type { ChampionCatalogItem } from "@/services/api";
 
+import { filterChampions, hasChampionRoleData, type DraftRole } from "../planner-state";
+import ChampionRoleFilter from "./ChampionRoleFilter";
 import PlannerDialog from "./PlannerDialog";
 
 type ChampionPickerProps = {
@@ -16,6 +18,8 @@ type ChampionPickerProps = {
   onSkip?: () => void;
   /** Highlights the champion already chosen, if any. */
   selectedId?: string | null;
+  showRoleFilter?: boolean;
+  returnFocusRef?: RefObject<HTMLElement | null>;
   /** Shown when there are no champions at all. */
   emptyMessage?: string;
 };
@@ -28,24 +32,23 @@ export default function ChampionPicker({
   onSelect,
   onSkip,
   selectedId = null,
+  showRoleFilter = false,
+  returnFocusRef,
   emptyMessage = "No verified champion identities are currently available from GRID. This does not mean the playable pool is empty.",
 }: ChampionPickerProps) {
   const [query, setQuery] = useState("");
+  const [selectedRole, setSelectedRole] = useState<DraftRole | null>(null);
+  const roleDataAvailable = hasChampionRoleData(champions);
 
   const filteredChampions = useMemo(() => {
-    const normalizedQuery = query.trim().toLocaleLowerCase();
-    return champions.filter(
-      (champion) =>
-        champion.name.toLocaleLowerCase().includes(normalizedQuery) ||
-        champion.id.toLocaleLowerCase().includes(normalizedQuery),
-    );
-  }, [champions, query]);
+    return filterChampions(champions, query, selectedRole);
+  }, [champions, query, selectedRole]);
 
   // Unmounting while closed resets the search for the next opening.
   if (!open) return null;
 
   return (
-    <PlannerDialog className="max-w-[900px]" onClose={onClose} open={open} title={title} titleId="champion-picker-title">
+    <PlannerDialog className="max-w-[900px]" onClose={onClose} open={open} returnFocusRef={returnFocusRef} title={title} titleId="champion-picker-title">
       <div className="px-5 pb-4 sm:px-8">
         <label className="sr-only" htmlFor="champion-search">
           Search champions
@@ -60,12 +63,17 @@ export default function ChampionPicker({
           type="search"
           value={query}
         />
+        {showRoleFilter ? <ChampionRoleFilter available={roleDataAvailable} onChange={setSelectedRole} value={selectedRole} /> : null}
       </div>
 
       <div className="max-h-[calc(100dvh-14rem)] overflow-y-auto px-5 pb-6 sm:px-8 sm:pb-8">
         {filteredChampions.length === 0 ? (
           <p className="rounded border border-dashed border-[#785A28] px-4 py-10 text-center text-sm text-[#A09B8C]" role="status">
-            {champions.length === 0 ? emptyMessage : "No champion matches that search."}
+            {champions.length === 0
+              ? emptyMessage
+              : selectedRole
+                ? `No ${selectedRole} champions match that search.`
+                : "No champion matches that search."}
           </p>
         ) : (
           <ul aria-label={title} className="grid grid-cols-3 gap-4 sm:grid-cols-4 sm:gap-6 md:grid-cols-6">
