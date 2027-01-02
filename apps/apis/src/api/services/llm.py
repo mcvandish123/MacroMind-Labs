@@ -1,6 +1,7 @@
 from typing import Literal
 
 from openai import (
+    APIConnectionError,
     APITimeoutError,
     AuthenticationError,
     OpenAI,
@@ -38,6 +39,22 @@ class LLMTimeoutError(LLMUnavailableError):
     """The LLM did not answer in time."""
 
 
+class LLMConnectionError(LLMUnavailableError):
+    """The LLM provider could not be reached."""
+
+
+class LLMProviderError(LLMUnavailableError):
+    """The LLM provider rejected or failed the request for another reason."""
+
+
+class LLMEmptyReplyError(LLMUnavailableError):
+    """The LLM returned no reply text."""
+
+
+class LLMTruncatedReplyError(LLMUnavailableError):
+    """The LLM reply was cut off at the token limit."""
+
+
 def chat(
     messages: list[dict[str, str]],
     *,
@@ -56,14 +73,13 @@ def chat(
         raise LLMKeyError("LLM_API_KEY is not set in apps/apis/.env")
 
     # No retries by the client itself: each one would use up another AI request.
-    client = OpenAI(
-        api_key=settings.llm_api_key,
-        base_url=settings.llm_base_url,
-        timeout=REQUEST_TIMEOUT,
-        max_retries=0,
-    )
-
     try:
+        client = OpenAI(
+            api_key=settings.llm_api_key,
+            base_url=settings.llm_base_url,
+            timeout=REQUEST_TIMEOUT,
+            max_retries=0,
+        )
         response = client.chat.completions.create(
             model=settings.llm_model,
             messages=messages,
@@ -74,17 +90,19 @@ def chat(
     except (AuthenticationError, PermissionDeniedError) as err:
         raise LLMKeyError("The LLM refused the API key") from err
     except RateLimitError as err:
-        raise LLMRateLimitError("The LLM usage limit is reached") from err
+        raise LLMRateLimitError("The LLM usage limit was reached") from err
     except APITimeoutError as err:
         raise LLMTimeoutError(f"No LLM reply in {REQUEST_TIMEOUT} seconds") from err
+    except APIConnectionError as err:
+        raise LLMConnectionError("The LLM provider could not be reached") from err
     except OpenAIError as err:
-        raise LLMUnavailableError(f"LLM request failed: {err}") from err
+        raise LLMProviderError("The LLM provider request failed") from err
 
     choice = response.choices[0]
     if choice.finish_reason == "length":
-        raise LLMUnavailableError("LLM reply was cut off at the token limit")
+        raise LLMTruncatedReplyError("LLM reply was cut off at the token limit")
 
     content = choice.message.content
     if not content:
-        raise LLMUnavailableError("LLM returned an empty reply")
+        raise LLMEmptyReplyError("LLM returned an empty reply")
     return content

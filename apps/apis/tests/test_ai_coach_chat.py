@@ -15,7 +15,16 @@ from api.schemas.scouting import (
 )
 from api.services import ai_coach_chat
 from api.services.ai_coach_chat import build_chat_facts, chat_with_opponent
-from api.services.llm import LLMUnavailableError
+from api.services.llm import (
+    LLMConnectionError,
+    LLMEmptyReplyError,
+    LLMKeyError,
+    LLMProviderError,
+    LLMRateLimitError,
+    LLMTimeoutError,
+    LLMTruncatedReplyError,
+    LLMUnavailableError,
+)
 
 
 def _observation(champion_id, count, *, confidence="low", sample_size=8):
@@ -30,26 +39,34 @@ def _observation(champion_id, count, *, confidence="low", sample_size=8):
     )
 
 
-def _report(*, status="available", picks=None, bans=None, tier="low"):
+def _report(
+    *,
+    status="available",
+    picks=None,
+    bans=None,
+    tier="low",
+    team_name="Beta",
+    complete_drafts=8,
+):
     return ScoutingReport(
         status=status,
         team_id="opponent",
-        team_name="Beta",
+        team_name=team_name,
         filters=ScoutingReportFilters(),
         picks=[] if picks is None else picks,
         bans=[] if bans is None else bans,
         samples=ScoutingSampleCounts(
-            team_games_considered=8,
-            filter_matched_team_games=8,
-            pick_denominator=8,
-            ban_denominator=8,
+            team_games_considered=complete_drafts,
+            filter_matched_team_games=complete_drafts,
+            pick_denominator=complete_drafts,
+            ban_denominator=complete_drafts,
         ),
         coverage=ScoutingCoverage(
             indexed_series=1,
             series_with_valid_sessions=1,
             unavailable_series=0,
             partial_series=0,
-            complete_draft_games=8,
+            complete_draft_games=complete_drafts,
             partial_draft_games=0,
             missing_draft_games=0,
             games_without_dates=0,
@@ -57,10 +74,10 @@ def _report(*, status="available", picks=None, bans=None, tier="low"):
             games_without_pre_game_score=0,
         ),
         pick_confidence=ScoutingConfidence(
-            tier=tier, sample_size=8, methodology="synthetic"
+            tier=tier, sample_size=complete_drafts, methodology="synthetic"
         ),
         ban_confidence=ScoutingConfidence(
-            tier=tier, sample_size=8, methodology="synthetic"
+            tier=tier, sample_size=complete_drafts, methodology="synthetic"
         ),
         recent_changes=RecentChanges(
             status="unavailable", recent_games=0, previous_games=0
@@ -145,12 +162,87 @@ def test_chat_uses_scouting_facts_and_returns_server_computed_citations(monkeypa
     assert user_content["scouting_facts"][0]["id"] == "F1"
 
 
-def test_chat_returns_insufficient_data_without_calling_llm(monkeypatch):
+@pytest.mark.parametrize(
+    ("status", "team_name", "complete_drafts", "include_rare_pick", "expected"),
+    [
+        (
+            "available",
+            "Beta",
+            4,
+            True,
+            (
+                "Only 4 complete drafts are available for Beta; chat needs at least 5 "
+                "to identify reliable pick or ban patterns. Try an opponent with more "
+                "recorded games."
+            ),
+        ),
+        (
+            "available",
+            "Beta",
+            1,
+            True,
+            (
+                "Only 1 complete draft is available for Beta; chat needs at least 5 "
+                "to identify reliable pick or ban patterns. Try an opponent with more "
+                "recorded games."
+            ),
+        ),
+        (
+            "empty",
+            None,
+            0,
+            False,
+            (
+                "No complete drafts are available for this opponent yet. Chat needs at "
+                "least 5 complete drafts to identify reliable pick or ban patterns. "
+                "Try an opponent with more recorded games."
+            ),
+        ),
+        (
+            "available",
+            "Beta",
+            8,
+            False,
+            (
+                "Scouting has 8 complete drafts for Beta, but no pick or ban pattern "
+                "has enough evidence to cite yet."
+            ),
+        ),
+        (
+            "available",
+            None,
+            3,
+            False,
+            (
+                "Only 3 complete drafts are available for this opponent; chat needs at "
+                "least 5 to identify reliable pick or ban patterns. Try an opponent "
+                "with more recorded games."
+            ),
+        ),
+    ],
+    ids=["four-drafts", "one-draft", "empty-report", "no-pattern", "unnamed"],
+)
+def test_chat_explains_insufficient_data_without_calling_llm(
+    monkeypatch, status, team_name, complete_drafts, include_rare_pick, expected
+):
+    picks = (
+        [
+            _observation(
+                "rare",
+                1,
+                confidence="insufficient_data",
+                sample_size=complete_drafts,
+            )
+        ]
+        if include_rare_pick
+        else []
+    )
     scouting = _StubScouting(
         _report(
-            picks=[
-                _observation("rare", 1, confidence="insufficient_data", sample_size=4)
-            ]
+            status=status,
+            team_name=team_name,
+            complete_drafts=complete_drafts,
+            picks=picks,
         )
     )
 
@@ -162,12 +254,12 @@ def test_chat_returns_insufficient_data_without_calling_llm(monkeypatch):
     result = chat_with_opponent(_request(), scouting)
 
     assert result.status == "insufficient_data"
-    assert result.message
+    assert result.message == expected
     assert result.evidence == []
     assert scouting.calls == ["opponent"]
 
 
-def test_chat_returns_unavailable_for_unavailable_scouting(monkeypatch):
+def test_chat_returns_unavailable_for_unavailable_scouting(monkeypatch, caplog):
     scouting = _StubScouting(_report(status="unavailable"))
 
     def fail_if_called(*args, **kwargs):
@@ -180,18 +272,28 @@ def test_chat_returns_unavailable_for_unavailable_scouting(monkeypatch):
     assert result.status == "unavailable"
     assert result.message
     assert scouting.calls == ["opponent"]
+    assert "category=scouting_unavailable" in caplog.text
+    assert "opponent" not in caplog.text
 
 
 @pytest.mark.parametrize(
-    "reply",
+    ("reply", "category"),
     [
-        "not-json",
-        '{"answer":"Unsupported citation", "evidence_ids":["F99"]}',
-        '{"answer":"No citation", "evidence_ids":[]}',
-        '{"answer":"Extra fields", "evidence_ids":["F1"], "facts":[]}',
+        ("private generated output", "invalid_json"),
+        (
+            '{"answer":"Unsupported citation", "evidence_ids":["F99"]}',
+            "unknown_citation",
+        ),
+        ('{"answer":"No citation", "evidence_ids":[]}', "invalid_schema"),
+        (
+            '{"answer":"Extra fields", "evidence_ids":["F1"], "facts":[]}',
+            "invalid_schema",
+        ),
     ],
 )
-def test_chat_rejects_malformed_or_unknown_citations(monkeypatch, reply):
+def test_chat_logs_generated_answer_failure_category_without_content(
+    monkeypatch, caplog, reply, category
+):
     scouting = _StubScouting(_report(picks=[_observation("comfort", 6)]))
     monkeypatch.setattr(ai_coach_chat, "chat", lambda messages: reply)
 
@@ -200,6 +302,104 @@ def test_chat_rejects_malformed_or_unknown_citations(monkeypatch, reply):
     assert result.status == "unavailable"
     assert result.answer is None
     assert result.evidence == []
+    assert f"category={category}" in caplog.text
+    assert reply not in caplog.text
+    assert "What do they favor?" not in caplog.text
+    assert "opponent" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("error", "category", "expected_message"),
+    [
+        (
+            LLMKeyError("private provider detail"),
+            "key_error",
+            (
+                "Coach chat isn't set up: its key is missing or wrong. Ask the person "
+                "who runs the server to check it."
+            ),
+        ),
+        (
+            LLMRateLimitError("private provider detail"),
+            "rate_limit",
+            "Coach chat reached its usage limit. Wait a few minutes, then try again.",
+        ),
+        (
+            LLMTimeoutError("private provider detail"),
+            "timeout",
+            "Coach chat took too long to answer. Try again.",
+        ),
+        (
+            LLMConnectionError("private provider detail"),
+            "connection",
+            ai_coach_chat.UNAVAILABLE_MESSAGE,
+        ),
+        (
+            LLMProviderError("private provider detail"),
+            "provider_error",
+            ai_coach_chat.UNAVAILABLE_MESSAGE,
+        ),
+        (
+            LLMEmptyReplyError("private provider detail"),
+            "empty_reply",
+            ai_coach_chat.UNAVAILABLE_MESSAGE,
+        ),
+        (
+            LLMTruncatedReplyError("private provider detail"),
+            "truncated_reply",
+            ai_coach_chat.UNAVAILABLE_MESSAGE,
+        ),
+        (
+            LLMUnavailableError("private provider detail"),
+            "unclassified_unavailable",
+            ai_coach_chat.UNAVAILABLE_MESSAGE,
+        ),
+    ],
+    ids=[
+        "key",
+        "rate-limit",
+        "timeout",
+        "connection",
+        "provider",
+        "empty-reply",
+        "truncated-reply",
+        "unclassified",
+    ],
+)
+def test_chat_logs_llm_failure_category_without_provider_details(
+    monkeypatch, caplog, error, category, expected_message
+):
+    scouting = _StubScouting(_report(picks=[_observation("comfort", 6)]))
+
+    def fail_chat(messages):
+        raise error
+
+    monkeypatch.setattr(ai_coach_chat, "chat", fail_chat)
+
+    result = chat_with_opponent(_request(), scouting)
+
+    assert result.status == "unavailable"
+    assert result.message == expected_message
+    assert f"category={category}" in caplog.text
+    assert "private provider detail" not in caplog.text
+    assert "What do they favor?" not in caplog.text
+    assert "opponent" not in caplog.text
+
+
+def test_chat_maps_unexpected_llm_value_error_to_unavailable(monkeypatch, caplog):
+    scouting = _StubScouting(_report(picks=[_observation("comfort", 6)]))
+
+    def fail_chat(messages):
+        raise ValueError("private configuration detail")
+
+    monkeypatch.setattr(ai_coach_chat, "chat", fail_chat)
+
+    result = chat_with_opponent(_request(), scouting)
+
+    assert result.status == "unavailable"
+    assert result.message
+    assert "category=llm_value_error" in caplog.text
+    assert "private configuration detail" not in caplog.text
 
 
 def test_chat_maps_provider_failure_to_unavailable(monkeypatch):
