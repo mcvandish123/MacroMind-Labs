@@ -1,0 +1,36 @@
+.panel {
+  align-self: start;
+}
+
+.history {
+  max-height: min(65vh, 40rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #c8aa6e #050b15;
+  scrollbar-width: thin;
+}
+
+.history:focus-visible {
+  border-radius: 0.125rem;
+  outline: 2px solid #2dd4bf;
+  outline-offset: 3px;
+}
+
+.history::-webkit-scrollbar {
+  width: 0.625rem;
+}
+
+.history::-webkit-scrollbar-track {
+  background: #050b15;
+  border-radius: 0.5rem;
+}
+
+.history::-webkit-scrollbar-thumb {
+  background: #785a28;
+  border: 2px solid #050b15;
+  border-radius: 0.5rem;
+}
+
+.history::-webkit-scrollbar-thumb:hover {
+  background: #14b8a6;
+}

@@ -7,6 +7,7 @@ import { api, type ChatRequest, type ChatResponse, type ScoutingConfidenceTier }
 
 import LoadError from "./LoadError";
 import Panel from "./Panel";
+import styles from "./CoachPanel.module.css";
 import { buildChatRequest, type DraftContext, type Move } from "./practice-state";
 import { errorMessage } from "./practice-utils";
 import { EMPTY_BOX, GOLD_LABEL, PRIMARY_BUTTON, TEAL_LABEL } from "./styles";
@@ -24,14 +25,15 @@ const TIERS: Record<ScoutingConfidenceTier, { label: string; tone: "teal" | "gol
   insufficient_data: { label: "Too few games", tone: "slate" },
 };
 
-type ChatState = {
-  request: ChatRequest | null;
+type ChatExchange = {
+  id: number;
+  request: ChatRequest;
   response: ChatResponse | null;
   error: string | null;
   loading: boolean;
 };
 
-const INITIAL_STATE: ChatState = { request: null, response: null, error: null, loading: false };
+const SCROLL_BOTTOM_THRESHOLD = 48;
 
 export default function CoachPanel({
   context,
@@ -43,42 +45,68 @@ export default function CoachPanel({
   opponentTeamId: string | null;
 }) {
   const [question, setQuestion] = useState("");
-  const [state, setState] = useState<ChatState>(INITIAL_STATE);
-  const chatOutputRef = useRef<HTMLDivElement>(null);
+  const [exchanges, setExchanges] = useState<ChatExchange[]>([]);
+  const chatHistoryRef = useRef<HTMLDivElement>(null);
   const inFlightRef = useRef(false);
   const shouldScrollToChatRef = useRef(false);
+  const nextExchangeIdRef = useRef(0);
   const request = buildChatRequest(question, moves, context, opponentTeamId);
   const currentDraft = buildChatRequest("Current draft", moves, context, opponentTeamId)?.current_draft ?? [];
-  const draftChanged =
-    state.request !== null && JSON.stringify(state.request.current_draft) !== JSON.stringify(currentDraft);
+  const isLoading = exchanges.some((exchange) => exchange.loading);
 
   useEffect(() => {
     if (!shouldScrollToChatRef.current) return;
 
-    chatOutputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    const chatHistory = chatHistoryRef.current;
+    if (chatHistory) {
+      chatHistory.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      chatHistory.scrollTop = chatHistory.scrollHeight;
+    }
     shouldScrollToChatRef.current = false;
-  }, [state.error, state.loading, state.request, state.response]);
+  }, [exchanges]);
 
-  async function sendChatRequest(body: ChatRequest) {
+  async function sendChatRequest(body: ChatRequest, exchangeId: number, isNewSubmission = false) {
     if (inFlightRef.current) return;
 
     inFlightRef.current = true;
-    shouldScrollToChatRef.current = true;
-    setState({ request: body, response: null, error: null, loading: true });
+    shouldScrollToChatRef.current =
+      isNewSubmission || isNearChatHistoryBottom(chatHistoryRef.current);
+    setExchanges((previous) => {
+      const existing = previous.some((exchange) => exchange.id === exchangeId);
+      const updated = previous.map((exchange) =>
+        exchange.id === exchangeId
+          ? { ...exchange, request: body, response: null, error: null, loading: true }
+          : exchange,
+      );
+
+      return existing
+        ? updated
+        : [...updated, { id: exchangeId, request: body, response: null, error: null, loading: true }];
+    });
     try {
       const response = await api.chatWithOpponent(body);
-      shouldScrollToChatRef.current = true;
-      setState({ request: body, response, error: null, loading: false });
+      shouldScrollToChatRef.current = isNearChatHistoryBottom(chatHistoryRef.current);
+      setExchanges((previous) =>
+        previous.map((exchange) =>
+          exchange.id === exchangeId ? { ...exchange, response, error: null, loading: false } : exchange,
+        ),
+      );
     } catch (error) {
-      shouldScrollToChatRef.current = true;
-      setState({ request: body, response: null, error: errorMessage(error), loading: false });
+      shouldScrollToChatRef.current = isNearChatHistoryBottom(chatHistoryRef.current);
+      setExchanges((previous) =>
+        previous.map((exchange) =>
+          exchange.id === exchangeId
+            ? { ...exchange, response: null, error: errorMessage(error), loading: false }
+            : exchange,
+        ),
+      );
     } finally {
       inFlightRef.current = false;
     }
   }
 
-  function retryChatRequest() {
-    if (state.request) void sendChatRequest(state.request);
+  function retryChatRequest(exchange: ChatExchange) {
+    void sendChatRequest(exchange.request, exchange.id);
   }
 
   function submitQuestion(event: FormEvent<HTMLFormElement>) {
@@ -86,14 +114,14 @@ export default function CoachPanel({
     if (!request || inFlightRef.current) return;
 
     setQuestion("");
-    void sendChatRequest(request);
+    void sendChatRequest(request, nextExchangeIdRef.current++, true);
   }
 
   return (
-    <Panel className="flex flex-col" title="AI Coach">
+    <Panel className={styles.panel} title="AI Coach">
       <p className={TEAL_LABEL}>Opponent-aware practice</p>
       <p className="mt-2 text-sm leading-6 text-slate-400">
-        Ask one question about the selected opponent. The current draft is included as context when available.
+        Ask independent questions about the selected opponent. The current draft is included as context when available.
       </p>
 
       {opponentTeamId && !context ? (
@@ -102,54 +130,66 @@ export default function CoachPanel({
         </p>
       ) : null}
 
-      <div aria-live="polite" className="mt-5 space-y-4" ref={chatOutputRef}>
+      <div
+        aria-label="Chat history"
+        aria-live="polite"
+        className={`${styles.history} mt-5 space-y-4 pr-2`}
+        ref={chatHistoryRef}
+        role="log"
+        tabIndex={0}
+      >
         {!opponentTeamId ? (
           <p className={EMPTY_BOX} role="status">
             Choose a match and team to ask about the opponent.
           </p>
-        ) : state.loading ? (
-          <div className={`${EMPTY_BOX} space-y-3`} role="status">
-            <SubmittedQuestion question={state.request?.question ?? ""} />
-            <p>The AI coach is checking the scouting evidence…</p>
-          </div>
-        ) : state.error && state.request ? (
-          <div className="space-y-3">
-            <SubmittedQuestion question={state.request.question} />
-            <LoadError message={state.error} onRetry={retryChatRequest} />
-          </div>
-        ) : state.response?.status === "ok" ? (
-          <ChatAnswer
-            draftChanged={draftChanged}
-            question={state.request?.question ?? ""}
-            response={state.response}
-          />
-        ) : state.response ? (
-          <div className="space-y-3" role="status">
-            <SubmittedQuestion question={state.request?.question ?? ""} />
-            <p className={EMPTY_BOX}>{state.response.message ?? "The coach could not answer this question."}</p>
-            {state.response.status === "unavailable" && state.request ? (
-              <button
-                className="rounded border border-[#c8aa6e]/70 px-3 py-2 text-xs text-slate-200 transition hover:bg-[#c8aa6e]/10"
-                onClick={retryChatRequest}
-                type="button"
-              >
-                Try again
-              </button>
-            ) : null}
-          </div>
+        ) : exchanges.length > 0 ? (
+          exchanges.map((exchange) => (
+            <div className="space-y-3 border-b border-slate-700/70 pb-4 last:border-b-0" key={exchange.id}>
+              <SubmittedQuestion question={exchange.request.question} />
+              {exchange.loading ? (
+                <p className={EMPTY_BOX} role="status">
+                  The AI coach is checking the scouting evidence…
+                </p>
+              ) : exchange.error ? (
+                <LoadError message={exchange.error} onRetry={() => retryChatRequest(exchange)} />
+              ) : exchange.response?.status === "ok" ? (
+                <ChatAnswer
+                  draftChanged={
+                    JSON.stringify(exchange.request.current_draft) !== JSON.stringify(currentDraft)
+                  }
+                  response={exchange.response}
+                />
+              ) : exchange.response ? (
+                <div className="space-y-3" role="status">
+                  <p className={EMPTY_BOX}>
+                    {exchange.response.message ?? "The coach could not answer this question."}
+                  </p>
+                  {exchange.response.status === "unavailable" ? (
+                    <button
+                      className="rounded border border-[#c8aa6e]/70 px-3 py-2 text-xs text-slate-200 transition hover:bg-[#c8aa6e]/10"
+                      onClick={() => retryChatRequest(exchange)}
+                      type="button"
+                    >
+                      Try again
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ))
         ) : (
           <p className={EMPTY_BOX}>No answer yet. Choose a prompt or ask your own question.</p>
         )}
       </div>
 
-      <div className="mt-8 lg:mt-auto lg:pt-8">
+      <div className="mt-6">
         <h3 className={GOLD_LABEL}>Try asking</h3>
         <ul className="mt-3 space-y-2">
           {QUICK_PROMPTS.map((prompt) => (
             <li key={prompt}>
               <button
                 className="w-full border border-[#785A28] px-3 py-2.5 text-left text-sm text-slate-300 transition hover:bg-[#c8aa6e]/10 disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={!opponentTeamId || state.loading}
+                disabled={!opponentTeamId || isLoading}
                 onClick={() => setQuestion(prompt)}
                 type="button"
               >
@@ -171,10 +211,16 @@ export default function CoachPanel({
           <textarea
             aria-describedby="coach-chat-help coach-question-count"
             className="block w-full resize-y bg-transparent text-sm text-slate-200 placeholder:text-slate-400 disabled:cursor-not-allowed"
-            disabled={!opponentTeamId || state.loading}
+            disabled={!opponentTeamId || isLoading}
             id="coach-question"
             maxLength={500}
             onChange={(event) => setQuestion(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
             placeholder="Ask about this opponent…"
             required
             rows={3}
@@ -184,13 +230,14 @@ export default function CoachPanel({
             <span className="text-xs text-slate-500" id="coach-question-count">
               {question.length}/500
             </span>
-            <button className={`${PRIMARY_BUTTON} px-4 py-1.5`} disabled={!request || state.loading} type="submit">
-              {state.loading ? "Sending…" : "Send"}
+            <button className={`${PRIMARY_BUTTON} px-4 py-1.5`} disabled={!request || isLoading} type="submit">
+              {isLoading ? "Sending…" : "Send"}
             </button>
           </div>
         </form>
         <p className="mt-3 text-xs leading-5 text-slate-500" id="coach-chat-help">
-          Each question is independent; previous questions are not sent as chat history. Your question, draft snapshot, and
+          Press Enter to send, or Shift+Enter for a new line. Previous questions stay in this panel for this session only;
+          they are not sent as chat history. Your question, draft snapshot, and
           selected scouting facts go to the configured AI provider (Groq by default). Scouting may include games played
           after the selected game. Only share information you are permitted to send to that provider.
         </p>
@@ -201,16 +248,13 @@ export default function CoachPanel({
 
 function ChatAnswer({
   response,
-  question,
   draftChanged,
 }: {
   response: ChatResponse;
-  question: string;
   draftChanged: boolean;
 }) {
   return (
     <div className="space-y-4">
-      <SubmittedQuestion question={question} />
       <p className="rounded border border-teal-400/30 bg-[#050b15] px-3 py-3 text-sm leading-6 text-slate-100">
         {response.answer}
       </p>
@@ -246,5 +290,12 @@ function SubmittedQuestion({ question }: { question: string }) {
       <span className={GOLD_LABEL}>Question: </span>
       {question}
     </p>
+  );
+}
+
+function isNearChatHistoryBottom(chatHistory: HTMLDivElement | null) {
+  return (
+    !chatHistory ||
+    chatHistory.scrollHeight - chatHistory.scrollTop - chatHistory.clientHeight <= SCROLL_BOTTOM_THRESHOLD
   );
 }
