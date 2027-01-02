@@ -229,3 +229,13 @@
 - **Result:** Backend suite passed 569 tests; practice-state tests passed (35), and targeted ESLint checks passed. The frontend build reached type-checking but failed on generated route-validator errors in unrelated pages. Browser verification of the final interaction was not performed; specific questions can still receive a generic unavailable response, and chat does not receive the rival engine's pick reasons.
 - **Time saved:** ~
 - **PR:** #50
+
+### 2027-01-02 · Arielle · AI Coach chat: History, Enter-to-send and clearer errors #52
+
+- **Tool:** Junie in PyCharm (JetBrains AI Ultimate)
+- **Asked:** Send chat messages with Enter, keep a scrollable history of earlier questions, match the scrollbar to the page, and explain chat failures so users understand them.
+- **Produced:** Enter sends and Shift+Enter adds a line; a session-only history where each question keeps its own answer, evidence and retry; a navy, gold and teal scrollbar without the gap above "Try asking". "Not enough data" now names the opponent, its number of complete drafts and the 5-draft minimum. Rate limit, timeout and missing key get their own messages.
+- **Changed:** Backend logs now name the failure type (for example `rate_limit` or `invalid_json`) without questions, team IDs, model output or provider details. The real "not enough data" replies were for Zeu5 Esports, which has only 4 complete drafts, so Groq was never called.
+- **Result:** 591 backend tests and 35 practice-state tests pass; ESLint and Ruff pass on the changed files. Not yet checked in the browser after the last UI change. History is not sent to the AI, so each question is still answered on its own.
+- **Time saved:** ~
+- **PR:** #52
