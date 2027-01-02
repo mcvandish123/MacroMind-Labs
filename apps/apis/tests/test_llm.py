@@ -6,6 +6,7 @@ from openai import (
     APIConnectionError,
     APITimeoutError,
     AuthenticationError,
+    OpenAIError,
     PermissionDeniedError,
     RateLimitError,
 )
@@ -69,10 +70,12 @@ def test_chat_raises_when_api_connection_fails(monkeypatch):
 
 
 @pytest.mark.parametrize("content", ["", None])
-def test_chat_raises_when_response_content_is_empty(monkeypatch, content):
+def test_chat_raises_a_specific_error_when_response_content_is_empty(
+    monkeypatch, content
+):
     _patch_openai(monkeypatch, content=content)
 
-    with pytest.raises(llm.LLMUnavailableError):
+    with pytest.raises(llm.LLMEmptyReplyError):
         llm.chat([])
 
 
@@ -111,7 +114,7 @@ def test_chat_rejects_high_reasoning_effort_without_creating_client(monkeypatch)
 def test_chat_raises_when_response_is_cut_off(monkeypatch):
     _patch_openai(monkeypatch, content="hello", finish_reason="length")
 
-    with pytest.raises(llm.LLMUnavailableError):
+    with pytest.raises(llm.LLMTruncatedReplyError):
         llm.chat([])
 
 
@@ -122,9 +125,17 @@ def test_chat_raises_when_response_is_cut_off(monkeypatch):
         (_status_error(PermissionDeniedError, 403), llm.LLMKeyError),
         (_status_error(RateLimitError, 429), llm.LLMRateLimitError),
         (APITimeoutError(request=REQUEST), llm.LLMTimeoutError),
-        (APIConnectionError(request=REQUEST), llm.LLMUnavailableError),
+        (APIConnectionError(request=REQUEST), llm.LLMConnectionError),
+        (OpenAIError("provider details"), llm.LLMProviderError),
     ],
-    ids=["wrong-key", "refused-key", "usage-limit", "timeout", "connection"],
+    ids=[
+        "wrong-key",
+        "refused-key",
+        "usage-limit",
+        "timeout",
+        "connection",
+        "provider-error",
+    ],
 )
 def test_chat_raises_a_separate_error_for_each_failure(monkeypatch, error, expected):
     calls = _patch_openai(monkeypatch, error=error)
